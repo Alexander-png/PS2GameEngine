@@ -80,6 +80,57 @@ class Ctx:
         return struct.unpack_from("<HH", self.gs, off + 16 + clen)
 
 
+def _opaque_rect(texture, sx, sy, w, h):
+    """Test the converted GS palette, including T8's CSM1 index permutation."""
+    psm, clut, width, height, stride, pixels = texture
+    if psm not in (0, 1) or sx < 0 or sy < 0 or sx + w > width or sy + h > height:
+        return False
+    for y in range(sy, sy + h):
+        for x in range(sx, sx + w):
+            pos = y * stride + x
+            if psm == 0:
+                index = (pixels[pos // 2] >> (4 * (pos & 1))) & 15
+            else:
+                i = pixels[pos]
+                index = (i & 0xe7) | ((i & 8) << 1) | ((i & 16) >> 1)
+            if clut[4 * index + 3] != 128:
+                return False
+    return True
+
+
+def cull_hidden_tiles(ctx, items):
+    """Keep draw order. Only one fully opaque static tile may prove coverage."""
+    textures, opaque, cover = {}, {}, {}
+    kept = []
+    for it in reversed(items):
+        kept.append(it)
+        if (it["kind"] != "tile" or it["key"][0] != 1 or it["key"] not in ctx.idx
+                or it["scx"] != 1 or it["scy"] != 1 or it["rot"] or it["rx"] or it["ry"]
+                or it["color"] != 0xffffffff):
+            continue
+        x, y, w, h = round(it["ax"]), round(it["ay"]), it["w"], it["h"]
+        if not (-32768 <= x <= 32767 and -32768 <= y <= 32767 and w > 0 and h > 0):
+            continue
+        # Index later rectangles by depth and horizontal strip. Any covering
+        # rectangle must intersect the strip containing the top-left corner.
+        depth = it["depth"]
+        if any(l <= x and t <= y and r >= x + w and b >= y + h
+               for l, t, r, b in cover.get((depth, x // 64), ())):
+            kept.pop()
+            continue
+        key, sx, sy = it["key"], it["sx"], it["sy"]
+        rect = (key, sx, sy, w, h)
+        if rect not in opaque:
+            if key not in textures:
+                textures[key] = ctx.load(key)
+            opaque[rect] = _opaque_rect(textures[key], sx, sy, w, h)
+        if opaque[rect]:
+            for col in range(x // 64, (x + w - 1) // 64 + 1):
+                cover.setdefault((depth, col), []).append((x, y, x + w, y + h))
+    kept.reverse()
+    return kept
+
+
 def build_room(C, room, store):
     from gmitems import room_model
     dw = C.dw
@@ -96,7 +147,10 @@ def build_room(C, room, store):
     griddata = bytearray()
     sprs, tpd = dw.sprites(), dw.tpag_entries()
     spmap, spl, frames, insts = {}, [], [], []
-    for it in m["items"]:
+    # GMS1 tiles have independent static draw records. Leave GMS2 layer
+    # semantics and grids alone. Cull before splitting bands or calling need().
+    source = m["items"] if m["gms2"] else cull_hidden_tiles(C, m["items"])
+    for it in source:
         k = it["key"]
         if k[:2] not in C.idx:
             continue
