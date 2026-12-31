@@ -15,7 +15,19 @@ gm_inst **gm_inst_list(int *n);
 
 /* ---------------- math ---------------- */
 GMB(abs) { (void)self; (void)other; return R(fabs(A_REAL(0))); }
-GMB(sin) { (void)self; (void)other; return R(sin(A_REAL(0))); }
+GMB(sin)
+{
+    (void)self; (void)other;
+    /* Strip effects often reuse one angle for a whole row. Match exact bits
+       so adjacent angles and the two signs of zero stay distinct. */
+    static gm_real_t angle, result;
+    gm_real_t x = A_REAL(0);
+    if (memcmp(&x, &angle, sizeof x) != 0) {
+        angle = x;
+        result = sin(x);
+    }
+    return R(result);
+}
 GMB(cos) { (void)self; (void)other; return R(cos(A_REAL(0))); }
 GMB(floor) { (void)self; (void)other; return R(floor(A_REAL(0))); }
 GMB(ceil) { (void)self; (void)other; return R(ceil(A_REAL(0))); }

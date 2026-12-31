@@ -135,7 +135,7 @@ static const ge_frame_t *frame_of(int spr, gm_real_t sub, const ge_sprite_t **sp
 {
     *sp = ge_pack_sprite(pack, spr);
     if (!*sp || !(*sp)->nf) return NULL;
-    int n = (*sp)->nf, f = (int)floorf((float)sub) % n;
+    int n = (*sp)->nf, f = n == 1 ? 0 : (int)floorf((float)sub) % n;
     if (f < 0) f += n;
     const ge_frame_t *fr = ge_pack_frame(pack, *sp, f);
     return (fr->asset == NONE || !fr->w) ? NULL : fr;
@@ -189,9 +189,13 @@ static void spr_part(int spr, gm_real_t sub, int l, int t, int w, int h, float x
     ge_tex_t tex = ge_pack_tex(pack, fr->asset);
     ge_gfx_draw_xf(tex, sl - tx, st - ty, sr - sl, sb - st, x + (sl - l) * xs - cam_x, y + (st - t) * ys - cam_y, 0, 0, xs, ys, 0, col);
 }
+static inline gm_real_t draw_real(gm_val v)
+{
+    return v.t == GM_REAL ? v.u.r : gm_to_real(v);
+}
 static gm_real_t subimg(gm_inst *self, gm_val v)
 {
-    gm_real_t s = gm_to_real(v);
+    gm_real_t s = draw_real(v);
     return s < 0 ? (self ? self->image_index : 0) : s;
 }
 
@@ -212,7 +216,10 @@ GMB(draw_self)
 GMB(draw_sprite_part)
 {
     (void)other;
-    spr_part(A_INT(0), subimg(self, GM_ARG(1)), A_INT(2), A_INT(3), A_INT(4), A_INT(5), A_REAL(6), A_REAL(7), 1, 1, abgr(0xFFFFFF, dalpha));
+    /* Cast directly to truncate toward zero, as gm_to_int does, without five floor/ceil calls per strip. */
+    spr_part((int)draw_real(GM_ARG(0)), subimg(self, GM_ARG(1)), (int)draw_real(GM_ARG(2)), (int)draw_real(GM_ARG(3)),
+             (int)draw_real(GM_ARG(4)), (int)draw_real(GM_ARG(5)), draw_real(GM_ARG(6)), draw_real(GM_ARG(7)),
+             1, 1, abgr(0xFFFFFF, dalpha));
     return GM_UNDEF_V;
 }
 GMB(draw_sprite_part_ext)
