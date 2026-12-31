@@ -106,6 +106,12 @@ int gm_collision_events(void)
 {
     int n, ran = 0;
     gm_inst **L = gm_inst_list(&n);
+    /* Cache one sparse target for this pass only. Store list positions so a
+       handler that changes object types can resume scanning at the next slot.
+       Keep this separate from mlist_for: handlers can issue nested queries. */
+    enum { MAX_CANDIDATES = 8 };
+    int slots[MAX_CANDIDATES], count = 0, cached = -1;
+    unsigned epoch = 0;
     for (int k = 0; k < n; k++) {
         gm_inst *i = L[k];
         gm_real_t l, t, r, b;
@@ -120,10 +126,26 @@ int gm_collision_events(void)
                 for (int q = 0; q < mark; q++) if (done[q] == target) ov = 1;
                 if (ov) continue;
                 if (ndone < 64) done[ndone++] = target;
-                for (int m = 0; m < n && !i->dead; m++) {
+                int reuse = cached == target && epoch == inst_epoch && count >= 0;
+                if (!reuse) {
+                    cached = target;
+                    epoch = inst_epoch;
+                    count = 0;
+                }
+                for (int m = 0, next = 0; m < n && !i->dead; m++) {
+                    if (reuse && epoch == inst_epoch) {
+                        if (next == count) break;
+                        m = slots[next++];
+                    } else {
+                        if (L[m]->dead || !gm_obj_isa(L[m]->obj, target)) continue;
+                        /* Include self and offscreen or non-overlapping instances.
+                           Only membership is shared across handlers. */
+                        if (count == MAX_CANDIDATES) count = -1;
+                        if (count >= 0) slots[count++] = m;
+                    }
                     gm_inst *o = L[m];
                     gm_real_t ol, ot, orr, ob;
-                    if (o == i || o->dead || !gm_obj_isa(o->obj, target) || !gm_inst_bbox(o, &ol, &ot, &orr, &ob)) continue;
+                    if (o == i || o->dead || !gm_inst_bbox(o, &ol, &ot, &orr, &ob)) continue;
                     if (l <= orr && ol <= r && t <= ob && ot <= b) {
                         gm_real_t il = l > ol ? l : ol, it = t > ot ? t : ot, ir = r < orr ? r : orr, ib = b < ob ? b : ob;
                         if (!mask_hit(i, il, it, ir, ib) || !mask_hit(o, il, it, ir, ib)) continue;
@@ -131,9 +153,14 @@ int gm_collision_events(void)
                             i->x = i->xprev; i->y = i->yprev; o->x = o->xprev; o->y = o->yprev;
                         }
                         gm_run_event_for(i, obj, EV_COLLISION, target, o);
+                        /* Creation can realloc L. Keep the original pass limit. */
+                        int live_count;
+                        L = gm_inst_list(&live_count);
+                        if (live_count < n) n = live_count;
                         ran++;
                     }
                 }
+                if (i->dead) count = -1; /* scan may have stopped early */
             }
         }
     }
