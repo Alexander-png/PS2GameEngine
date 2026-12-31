@@ -1,4 +1,4 @@
-// vidplay: PS2GameEngine video player test. MPEG-2 ES decoded by the IPU (patched ps2sdk libmpeg), streamed from disc through a
+// vidplay: PS2GameEngine video player test. MPEG-2 ES decoded by the IPU (ps2sdk libmpeg), streamed from disc or HDD through a
 // ring buffer, displayed on the GS; audio is an engsnd SPU2 stream and is the master clock (frames are dropped/held to follow it).
 #include <kernel.h>
 #include <stdio.h>
@@ -21,9 +21,11 @@
 #include <sifrpc.h>
 #include <loadfile.h>
 #include <iopcontrol.h>
-#include <libcdvd.h>
+#include "ge/io.h"
 #include <sbv_patches.h>
 
+static int disc;
+extern unsigned char engsnd_x_irx[]; extern unsigned int size_engsnd_x_irx;
 extern unsigned char freesd_irx[]; extern unsigned int size_freesd_irx;
 extern unsigned char engsnd_irx[]; extern unsigned int size_engsnd_irx;
 
@@ -133,29 +135,44 @@ static void gfx_init(void)
     dma_channel_fast_waits(DMA_CHANNEL_GIF);
     graph_initialize(0, SW, SH, GS_PSM_32, 0, 0);
     tex_addr = graph_vram_allocate(0, 0, GS_PSM_32, GRAPH_ALIGN_BLOCK);
+}
+
+/* Clear the previous frame before switching to a shorter, letterboxed video. */
+static void clear_frame(void)
+{
     packet_t *pck = packet_init(100, PACKET_NORMAL); qword_t *q = pck->data;
     q = draw_setup_environment(q, 0, &fb, &zb);
     q = draw_clear(q, 0, 0, 0, (float)SW, (float)SH, 0, 0, 0);
     dma_channel_send_normal(DMA_CHANNEL_GIF, pck->data, q - pck->data, 0, 0);
     dma_channel_wait(DMA_CHANNEL_GIF, 0);
+    packet_free(pck);
 }
 
 /* ---------------- player ---------------- */
 #define MAXF 2048
 typedef struct { unsigned short at_ms, dec, rpc, up, work, empty, drift; signed char dd; unsigned char drop; } frec_t;
-static frec_t fr[MAXF];
-typedef struct { unsigned frames, shown, dropped, dec_max, dec_sum, total_ms; int w, h, fnum, fden, ablocks, under, aerr, stalls; unsigned cause[5]; unsigned gaphist[5]; unsigned nrec; } vstats_t;
+
+typedef struct { unsigned frames, shown, dropped, dec_max, dec_sum, total_ms; int played, w, h, fnum, fden, ablocks, under, aerr, stalls; unsigned cause[5]; unsigned gaphist[5]; unsigned nrec; frec_t fr[MAXF]; unsigned reads, avg_ms, max_ms, slow, min_kb, empty; } vstats_t;
 static vstats_t vs[2];
 
 static int play(const char *name, vstats_t *st)
 {
+    clear_frame();
     char vp[64], ap[64], ip[64];
-    snprintf(vp, sizeof vp, "cdrom0:\\%s.M2V;1", name); snprintf(ap, sizeof ap, "cdrom0:\\%s.VAS;1", name); snprintf(ip, sizeof ip, "cdrom0:\\%s.VNF;1", name);
-    memset(st, 0, sizeof *st); memset(fr, 0, sizeof fr);
+    const char *root = disc ? "cdrom0:\\" : "pfs0:/current/";
+    const char *suffix = disc ? ";1" : "";
+    snprintf(vp, sizeof vp, "%s%s.M2V%s", root, name, suffix);
+    snprintf(ap, sizeof ap, "%s%s.VAS%s", root, name, suffix);
+    snprintf(ip, sizeof ip, "%s%s.VNF%s", root, name, suffix);
+    memset(st, 0, sizeof *st); frec_t *fr = st->fr;
     ring_empty = rd_n = rd_slow = rd_max_us = rd_total_us = 0; rd_ring_min = 0xffffffffu;
     unsigned vi[8] = {0};
     if (!ring) ring = memalign(64, RING);
-    int fd = open(ip, O_RDONLY); if (fd < 0) return -1; read(fd, vi, 32); close(fd);
+    int fd = open(ip, O_RDONLY);
+    if (fd < 0) return -1;
+    int bytes = read(fd, vi, sizeof vi);
+    close(fd);
+    if (bytes != sizeof vi || memcmp(vi, "GVID", 4) || !vi[3] || !vi[4]) return -3;
     st->w = vi[1]; st->h = vi[2]; st->fnum = vi[3]; st->fden = vi[4]; st->ablocks = vi[6];
     rfd = open(vp, O_RDONLY); if (rfd < 0) return -2;
     rhead = rtail = 0; reof = 0; rquit = 0;
@@ -213,11 +230,18 @@ static int play(const char *name, vstats_t *st)
         last_empty = ring_empty; last_drift = drift;
     }
     st->total_ms = ms() - t0;
-    if (have_audio) { sstat(0, ss); st->under = ss[2]; st->aerr = ss[3]; }
+    if (have_audio) { sstat(0, ss); st->under = ss[2]; st->aerr = ss[3]; st->played = ss[6]; }
+    else if (st->ablocks) st->aerr = ss[3] ? ss[3] : -1;
     rquit = 1; MPEG_Destroy();
     if (have_audio) sstop(0);
     close(rfd);
     free(pic); pic = NULL; packet_free(xfer); packet_free(drawp);
+    st->reads = rd_n;
+    st->avg_ms = rd_n ? rd_total_us / rd_n / 1000 : 0;
+    st->max_ms = rd_max_us / 1000;
+    st->slow = rd_slow;
+    st->min_kb = rd_ring_min == 0xffffffffu ? 0 : rd_ring_min / 1024;
+    st->empty = ring_empty;
     /* analysis: a stall = the video got >=25 ms later vs the audio clock within one iteration */
     for (unsigned i = 1; i < st->nrec; i++) {
         frec_t *f = &fr[i];
@@ -233,33 +257,46 @@ static int play(const char *name, vstats_t *st)
     return 0;
 }
 
-static int report_pending;
+
 static void report(int k, const char *nm, vstats_t *st, int rc)
 {
     scr_printf("%s rc=%d %dx%d %d/%d: decoded %u shown %u dropped %u, total %u ms\n", nm, rc, st->w, st->h, st->fnum, st->fden, st->frames, st->shown, st->dropped, st->total_ms);
-    scr_printf(" decode avg %u max %u ms | audio stream under=%d err=%d\n", st->frames ? st->dec_sum / st->frames : 0, st->dec_max, st->under, st->aerr);
-    scr_printf(" disc reader: %u reads, avg %u ms, max %u ms, >30ms: %u, ring min fill %u KB, ring-empty calls %u\n", rd_n, rd_n ? rd_total_us / rd_n / 1000 : 0, rd_max_us / 1000, rd_slow,
-               rd_ring_min == 0xffffffffu ? 0 : rd_ring_min / 1024, ring_empty);
+    scr_printf(" decode avg %u max %u ms | audio blocks=%d under=%d err=%d\n", st->frames ? st->dec_sum / st->frames : 0, st->dec_max, st->played, st->under, st->aerr);
+    scr_printf(" reader: %u reads, avg %u ms, max %u ms, >30ms: %u, ring min fill %u KB, ring-empty calls %u\n", st->reads, st->avg_ms, st->max_ms, st->slow,
+               st->min_kb, st->empty);
     scr_printf(" stalls (video +25ms later vs audio in one frame): %d  rpc=%u ring=%u decode=%u gs=%u other=%u\n", st->stalls, st->cause[0], st->cause[1], st->cause[2], st->cause[3], st->cause[4]);
     int lines = 0;
-    for (unsigned i = 1; i < st->nrec && lines < 10; i++) {
-        frec_t *f = &fr[i];
+    for (unsigned i = 1; i < st->nrec && lines < 3; i++) {
+        frec_t *f = &st->fr[i];
         if (f->dd >= 25 || f->drop) { scr_printf("  #%u t=%ums drift=%u dd=%d dec=%u rpc=%u gs=%u work=%u ring0=%u%s\n", i, f->at_ms, f->drift, f->dd, f->dec, f->rpc, f->up, f->work, f->empty, f->drop ? " DROP" : ""); lines++; }
     }
     (void)k;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
-    SifInitRpc(0);
+    disc = argc > 0 && argv[0] && !strncmp(argv[0], "cdrom0:", 7);
+    int rc_io = disc ? ge_io_init(NULL, NULL) : ge_io_init("hdd0:+DEVGAME", "/current");
+    if (rc_io < 0) {
+        init_scr();
+        scr_printf("HDD initialization failed (%d)\n", rc_io);
+        SleepThread();
+        return 1;
+    }
     SifLoadFileInit();
-    sceCdInit(SCECdINIT);
-    for (int i = 0; i < 200 && sceCdDiskReady(0) == SCECdNotReady; i++) usleep(50000);
     sbv_patch_enable_lmb();
     int m1, m2;
     SifExecModuleBuffer(freesd_irx, size_freesd_irx, 0, NULL, &m1);
-    SifExecModuleBuffer(engsnd_irx, size_engsnd_irx, 0, NULL, &m2);
+    /* PFS files require iomanX imports on the IOP. */
+    if (disc) SifExecModuleBuffer(engsnd_irx, size_engsnd_irx, 0, NULL, &m2);
+    else SifExecModuleBuffer(engsnd_x_irx, size_engsnd_x_irx, 0, NULL, &m2);
     for (int tries = 0; tries < 200; tries++) { if (SifBindRpc(&cd, DEV, 0) >= 0 && cd.server) break; usleep(20000); }
+    if (!cd.server) {
+        init_scr();
+        scr_printf("Audio server unavailable\n");
+        SleepThread();
+        return 1;
+    }
     buf = memalign(64, 0x10000);
     call(C_INIT, 4);
     ChangeThreadPriority(GetThreadId(), 8);
@@ -274,15 +311,12 @@ int main(void)
     init_scr(); report(0, names[0], &vs[0], rc[0]);
 #else
     rc[0] = play(names[0], &vs[0]);
-    unsigned rn0 = rd_n, rs0 = rd_slow, rm0 = rd_max_us, re0 = ring_empty; (void)rn0; (void)rs0; (void)rm0; (void)re0;
-    report_pending = 1;
-    static vstats_t keep; keep = vs[0]; static frec_t fkeep[MAXF]; memcpy(fkeep, fr, sizeof fr);
     rc[1] = play(names[1], &vs[1]);
     init_scr();
-    frec_t *save = fkeep; (void)save;
-    report(0, names[0], &keep, rc[0]);
+    report(0, names[0], &vs[0], rc[0]);
     report(1, names[1], &vs[1], rc[1]);
 #endif
+    ge_io_shutdown();
     scr_printf("done.\n");
     SleepThread();
     return 0;
