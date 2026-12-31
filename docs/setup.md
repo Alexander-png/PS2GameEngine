@@ -16,7 +16,7 @@ Python 3.11+ and Pillow are all the converter needs. The converter has no other 
 
 Install the cross compilers from <https://github.com/ps2dev/ps2dev> (its README has the one-shot script) into
 `/usr/local/ps2dev` (`PS2DEV=/usr/local/ps2dev`). You need `ee/` and `iop/` compilers (`mips64r5900el-ps2-elf-gcc`,
-`mipsel-ps2-irx-gcc`) and `gsKit` (`$PS2DEV/gsKit`). The toolchain's own ps2sdk is only used for PS2Deployer (see
+`mipsel-none-elf-gcc`). The engine uses libdraw and raw GIF packets. The toolchain's own ps2sdk is only used for PS2Deployer (see
 [deploy.md](deploy.md)); the engine builds against the vendored one below.
 
 ## 3. The pinned SDK
@@ -24,10 +24,10 @@ Install the cross compilers from <https://github.com/ps2dev/ps2dev> (its README 
 ```sh
 sdk/setup.sh        # clones ps2dev/ps2sdk at the pinned commit into sdk/src and applies sdk/patches/*.patch
 sdk/build.sh        # builds and installs to sdk/ps2sdk
-. sdk/env.sh        # in every new shell: PS2DEV, PS2SDK, GSKIT, PATH
+. sdk/env.sh        # in every new shell: PS2DEV, PS2SDK, PATH
 ```
 
-`sdk/UPSTREAM.md` lists what we changed against upstream and why (libmpeg DMAC fix, no network stack, installs kept
+`sdk/UPSTREAM.md` lists what we changed against upstream and why (no network stack, installs kept
 out of the system toolchain). If you change the SDK, regenerate the patches from a clean upstream checkout and keep
 that list current.
 

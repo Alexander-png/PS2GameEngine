@@ -1,4 +1,4 @@
-// mpegtest: hardware test for the ps2sdk libmpeg D3/D4 QWC fix (see docs/ps2sdk_libmpeg_issue_draft.md).
+// mpegtest: hardware test for the ps2sdk libmpeg D3/D4 QWC fix (see tools/mpegtest/README.md).
 // Decodes two synthetic MPEG-2 streams (ffmpeg testsrc2, I/P only, 60 frames each) from memory with the IPU:
 //   s352: 352x288 = 396 macroblocks per picture  (control: always worked)
 //   s640: 640x480 = 1200 macroblocks per picture (> 1023: the case that hangs / corrupts without the fix)
@@ -172,9 +172,11 @@ static int run(int id, const char *name, const unsigned char *data, unsigned len
     return ok;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
-    int io_r = ge_io_init("hdd0:+DEVGAME", "/current");
+    /* Disc boots lack the HDD drivers supplied by the console launcher. */
+    int disc = argc > 0 && argv[0] && !strncmp(argv[0], "cdrom0:", 7);
+    int io_r = disc ? ge_io_init(NULL, NULL) : ge_io_init("hdd0:+DEVGAME", "/current");
     ge_log_init("mpegtest", 256 * 1024);
 #ifdef NOSAVE
     ge_log("(NOSAVE build: log written only at the end)");

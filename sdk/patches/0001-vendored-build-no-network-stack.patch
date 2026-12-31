@@ -51,10 +51,7 @@
 +	cp -f $(EE_OBJS_DIR)crt0.o $(PS2SDK)/ee/startup/crt0.o
 --- a/iop/Makefile	2026-11-01 13:41:48.180701983 +0000
 +++ b/iop/Makefile	2026-10-17 17:19:56.578326412 +0000
-@@ -19,13 +19,11 @@
- 	input \
- 	kernel \
- 	memorycard \
+@@ -22,7 +22,5 @@
 -	network \
  	security \
  	sio \
@@ -62,9 +59,6 @@
  	startup \
  	system \
 -	tcpip \
- 	usb
- 
- include $(PS2SDKSRC)/Defs.make
 --- a/iop/fs/Makefile	2026-11-01 13:41:48.193487336 +0000
 +++ b/iop/fs/Makefile	2026-10-17 17:20:50.034400358 +0000
 @@ -10,7 +10,6 @@
@@ -97,15 +91,13 @@
 +	cp -f $(IOP_OBJS_DIR)crt0.o $(PS2SDK)/iop/startup/crt0.o
 --- a/samples/Makefile	2026-11-01 13:41:48.235214426 +0000
 +++ b/samples/Makefile	2026-10-17 17:22:05.390549593 +0000
-@@ -8,7 +8,7 @@
- 
+@@ -9,5 +9,5 @@
  BIN_TARGET = $(PS2SDK)/bin
  SAMPLES_TARGET = $(PS2SDK)/samples
 -SHARE_TARGET = $(PS2DEV)/share
 +SHARE_TARGET = $(PS2SDK)/share
  
- all:
- 	@$(PRINTF) 'Nothing to do in samples\n'
+ IS_WINDOWS := $(if $(filter Windows_NT,$(OS)),1,$(if $(filter UCRT64,$(MSYSTEM)),1,0))
 --- a/samples/Makefile.eeglobal_sample	2026-11-01 13:41:48.235419624 +0000
 +++ b/samples/Makefile.eeglobal_sample	2026-10-17 17:22:28.664950633 +0000
 @@ -41,7 +41,7 @@
