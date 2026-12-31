@@ -33,4 +33,39 @@ More detail is in `.serena/memories/`.
 
 - Boot from HDD (`-DHDD_BOOT`); the deployer syncs files. Logs go to the HDD and are uploaded by the deployer ([deploy.md](deploy.md)).
 - SMB1/NTLMv1 only ([smb-share.md](smb-share.md)).
-- libmpeg in upstream ps2sdk has the D3/D4 QWC registers swapped in its DMAC handler: pictures over 1023 macroblocks hang. Our patch is in `sdk/patches`; draft upstream issue in `docs/ps2sdk_libmpeg_issue_draft.md`.
+- The pinned ps2sdk includes the upstream libmpeg D3/D4 QWC fix for pictures over 1023 macroblocks. See [the regression test](../tools/mpegtest/README.md) for the comparison with the earlier decoder.
+
+### Hotland timing probe r088
+
+The HDD run recorded 732 non-transition frames in `room_fire5` and 546 in `room_fire6`. The probe logged frames at or above 50 ms. Window averages include spikes and exclude room changes. Weight each window by its frame count.
+
+| Room | Collision dispatch | Lava draw | VSync wait | Slow gameplay frames |
+| --- | ---: | ---: | ---: | --- |
+| `room_fire5` | 23.59 ms | 0 | 7.41 ms | 4 × 60 ms |
+| `room_fire6` | 0.81 ms | 16.61 ms | 15.58 ms | 4 × 60 ms and 1 × 80 ms |
+
+- Frames 271, 298, 608, 2182, 2199, 2223 and 2432 each spent 10.86–24.09 ms in one synchronous texture read of 208–1,008 bytes. All seven assets (3,520 bytes total) appear in the converter's code or heuristic room sets for the corresponding room. They include walking frames, steam effects and a heart. Test a bounded subset first. Loading the entire code and heuristic lists would read over 500 KiB per room before accounting for residency.
+- Frame 312 spent 3.23 ms reading the sound bank for sound 95 and 14.95 ms in sound RPCs. Frame 591 spent 24.48 ms reading the bank for sound 29 and 11.11 ms in sound RPCs. RPC time covers all sound calls on each frame. Only sound 29 appears in the room's predicted sound list of these two.
+- The display wait is included in draw time. Frame durations line up with 20 ms refresh intervals. A small read can push presentation to the next interval. The probe measures elapsed read time and cannot distinguish disk latency from IOP contention.
+
+### Collision candidate cache r089
+
+Both visits to `room_fire5` reached the 30 FPS target (30.5 and 30.4 FPS). Compared with r088, weighted collision dispatch fell from 23.59 to 1.52 ms across 732 and 1,134 non-transition frames respectively. Room summaries including transitions showed step time falling from 26.66 to 4.61 ms. The two 60 ms gameplay frames involved a texture read (450) and sound loading (673).
+
+The shorter `room_fire6` visit averaged 25.9 FPS over 8.84 seconds. Lava drawing averaged 14.90 ms over 228 non-transition frames. Two texture reads and two sound loads dominated the four 60 ms frames. Collision time includes handler work, so the sound bank read and RPCs on frame 243 overlap the collision timer.
+
+### Lava rendering r090
+
+Build `9D3F1B86` reached 30.3 FPS across four visits to `room_fire6` (2,479 frames in 81.818 s). The weighted lava draw fell from 14.90 ms in r089 to 7.55 ms across 2,475 non-transition frames. `room_fire5` averaged 30.2 FPS. The final room `room_fire6A` averaged 30.4 FPS over 575 frames with no in-room spikes at or above 50 ms. Its three complete 150-frame windows averaged 7.79 ms lava and 0.37 ms collision dispatch.
+
+Only two in-room spikes occurred across these three rooms, both in `room_fire6`. Frame 355 took 60 ms including 20.75 ms for sound 29 and 11.12 ms in sound RPCs. Frame 7316 took 100 ms including 76.28 ms to read asset 124. The deployed pack references just one 20×20 source rectangle at (20, 40) nine times near x=760–780 in this room, yet residency requires the entire 197,632-byte tileset. Other rooms share the asset. A small sprite prefetch alone would miss this case.
+
+### Hidden tiles in room_fire6
+
+The 193 KiB read in r090 was the first 1,024-row band of `bg_tundratiles` (asset 124 in this pack). The converter splits tall backgrounds by height, retaining a reference to a whole band for each source rectangle. The PS2 renderer rejects offscreen draws before residency but cannot see later overdraw. One visible placement triggers a synchronous palette and pixel read into the shared staging buffer. Other placements reuse the resident texture until eviction. The 186×1,024 T8 band has a 192-byte file stride and 256-pixel GS buffer width, occupying 32 contiguous 8 KiB pages plus palette. The room's 91 evictions are a visit total, not a per-upload measurement.
+
+Items 37–45 all sample the same opaque 20×20 square at (20, 40). Items 422–428 from `bg_firetiles` fully cover them at the same depth in stable draw order. A scratch scan of the deployed pack considered only untransformed, untinted static tiles covered by a single later tile at the same depth with fully opaque decoded pixels. It flagged 33 placements in this room, including all nine using asset 124 and all five using asset 512 (`bg_icecave`). Omitting the nine alone or all 33 yielded identical static-layer RGB output in 231 host views (320×240, camera x=440–540 by 5, y=0–200 by 20). Removing asset 509 instead changed every view. The whole-pack scan flagged 4,052 placements in 122 rooms and 20 room/asset pairs with no remaining static use. Only the sampled views in this room were compared. No converted pack or PS2 behavior was changed.
+
+The subsequent converter build (pack CRC `024E0D11`, same runner as r090) removes 4,052 tile records and 20 room texture references. GMS1 only, with unchanged pack format. Static layers matched at native room resolution in all 122 changed rooms. Host checks also matched 231 camera views at 2× scale in `room_fire6` and 780 gameplay frames across `room_fire5` and `room_fire6`. The two tilesets remain available to other rooms. Hardware run r091 reached the cooking show entrance without reported culling artifacts. The three visits to `room_fire6` averaged 30.14 FPS across 1,290 frames, with zero texture evictions and no repeat of the 193 KiB stall.
+
+Five Hotland gameplay frames exceeded 50 ms outside transitions. Frame 197 spent 58.82 ms in the sound bank read for `snd_textnoise` inside collision dispatch. Frames 986 and 2837 spent 47.44 and 41.94 ms reading `spr_maincharau` frame 3 (528 bytes) and `spr_alphysface_5` (1,440 bytes). Frames 5810 and 7155 in the shooting puzzle rooms coincided with successful synchronous `file9` writes. Their 140 and 180 ms frame times include other work and the probe did not time saves separately.
