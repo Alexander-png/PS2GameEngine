@@ -16,7 +16,7 @@ void ge_log_init(const char *app, int capacity)
     if (ge_io_timestamp(ts) == 0) snprintf(path, sizeof path, "logs/%s-%s.txt", app, ts);
     else {          /* no usable console clock (e.g. dead RTC battery): number the runs; uploaded logs live on as .sent */
         for (int n = 1; n < 1000; n++) {
-            char sent[100];
+            char sent[sizeof path + 5];
             snprintf(path, sizeof path, "logs/%s-r%03d.txt", app, n);
             snprintf(sent, sizeof sent, "%s.sent", path);
             if (!ge_io_exists(path) && !ge_io_exists(sent)) break;
@@ -44,14 +44,21 @@ void ge_log(const char *fmt, ...)
     memcpy(buf + len, line, n); len += n;
 }
 
-int ge_log_save(void)
+static int flush_buffer(int (*sink)(const char *, int))
 {
     if (!buf) return -1;
     int keep = len;
     if (truncated) { const char *m = "[log truncated]\n"; int k = strlen(m); memcpy(buf + len, m, k); len += k; }   /* tail is reserved */
-    int r = ge_io_write(path, buf, len);
+    int r = sink ? sink(buf, len) : ge_io_write(path, buf, len);
     len = keep;
     return r;
+}
+int ge_log_save(void) { return flush_buffer(NULL); }
+int ge_log_drain(int (*sink)(const char *, int))
+{
+    int rc = flush_buffer(sink);
+    if (rc == 0) len = truncated = 0;
+    return rc;
 }
 const char *ge_log_name(void) { return path; }
 int ge_log_truncated(void) { return truncated; }

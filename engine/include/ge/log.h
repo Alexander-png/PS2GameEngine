@@ -5,6 +5,8 @@
 void ge_log_init(const char *app, int capacity);        /* run name = <app>-<timestamp>; capacity in bytes */
 void ge_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));   /* appends "[   12.345] text\n" (ms since start) */
 int  ge_log_save(void);                                 /* write/overwrite the log file; 0 ok, <0 no writable storage / error */
+/* Clear buffered lines only when the sink accepts them. NULL uses ge_log_save. */
+int  ge_log_drain(int (*sink)(const char *data, int length));
 const char *ge_log_name(void);                          /* file name relative to the pack root, e.g. logs/roomtest-20261017-184600.txt */
 int  ge_log_truncated(void);
 int  ge_log_size(void);                                 /* bytes collected in the current segment */

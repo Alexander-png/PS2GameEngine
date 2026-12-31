@@ -247,7 +247,7 @@ GMB(script_execute)
     if (s < 0 || s >= gm_nscripts || !gm_scripts[s].fn) return GM_UNDEF_V;
     return gm_scripts[s].fn(self, other, argc > 0 ? argc - 1 : 0, argv + 1);
 }
-GMB(room_goto) { (void)self; (void)other; gm_logf("room_goto %d (cur %d, currentroom %d)", A_INT(0), gm_room_cur, (int)gm_to_int(gm_get(GM_GLOBAL, 136))); gm_goto_room(A_INT(0)); return GM_UNDEF_V; }
+GMB(room_goto) { (void)self; (void)other; gm_goto_room(A_INT(0)); return GM_UNDEF_V; }
 GMB(room_goto_next) { (void)self; (void)other; (void)argc; (void)argv; gm_goto_room(gm_room_cur + 1); return GM_UNDEF_V; }
 GMB(room_goto_previous) { (void)self; (void)other; (void)argc; (void)argv; gm_goto_room(gm_room_cur - 1); return GM_UNDEF_V; }
 GMB(room_next) { (void)self; (void)other; return R(A_INT(0) + 1); }

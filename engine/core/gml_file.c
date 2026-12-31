@@ -117,7 +117,6 @@ GMB(file_text_read_real)
     while (f->pos < f->len && n < 47 && (f->buf[f->pos] == '-' || f->buf[f->pos] == '.' || f->buf[f->pos] == '+' || f->buf[f->pos] == 'e' ||
                                            (f->buf[f->pos] >= '0' && f->buf[f->pos] <= '9'))) tmp[n++] = f->buf[f->pos++];
     tmp[n] = 0;
-    { static int nlog; if (nlog < 60 || f->pos > f->len - 24) { nlog++; gm_logf("read_real %s @%d '%s' = %g", f->name, f->pos, tmp, (double)atof(tmp)); } }
     return gm_real((gm_real_t)atof(tmp));
 }
 GMB(file_text_write_string)

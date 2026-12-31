@@ -36,8 +36,10 @@ Debug environment variables for the host renderer: `GT_LIST`, `GT_STAT`, `GT_BIG
 
 ## Profiling
 
-`gm_prof_*` (in `engine/core/gml_inst.c`) times draw events per object plus a few hot builtins. On the console
-`tools/gmrun/main.c` prints `draw-prof` lines to the log every 5 s with the EE cycle counter; use it when a room is slow.
+`gm_prof_*` (in `engine/core/gml_inst.c`) times draw events per object plus a few hot builtins. Enable it with
+`make -C tools/gmrun -W main.c GEN=../../converter/out/gen_undertale EXTRA="-DHDD_BOOT -DGM_PROFILE"`.
+Use `-W main.c` again when switching back to the default flags. Detailed profiling records five-second windows in RAM.
+The gmrun Makefile builds and embeds `iop/englog.irx` automatically. Press SELECT+START to flush pending logs on exit. The SELECT overlay and room summaries work in both builds.
 
 ## Other test programs
 

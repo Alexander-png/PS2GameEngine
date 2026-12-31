@@ -520,9 +520,11 @@ void gm_goto_room(int room)
 {
     static const char *tr = (const char *)-1;
     if (tr == (const char *)-1) tr = getenv("GM_TRACE_ROOM");
-    (void)tr;
-    if (cur_ev.obj >= 0 && cur_ev.obj < gm_nobjs) gm_logf("room_goto %d from %s ev %d/%d frame %d", room, gm_objs[cur_ev.obj].name, cur_ev.type, cur_ev.sub, gm_frame);
-    else gm_logf("room_goto %d (no event ctx) frame %d", room, gm_frame);
+    if (tr) {
+        if (cur_ev.obj >= 0 && cur_ev.obj < gm_nobjs)
+            gm_logf("room_goto %d from %s ev %d/%d frame %llu", room, gm_objs[cur_ev.obj].name, cur_ev.type, cur_ev.sub, (unsigned long long)gm_frame);
+        else gm_logf("room_goto %d (no event ctx) frame %llu", room, (unsigned long long)gm_frame);
+    }
     gm_room_next = room;
 }
 
