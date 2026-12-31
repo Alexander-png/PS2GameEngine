@@ -1,6 +1,7 @@
 # PS2 hardware lessons
 
-Things we learned the hard way. Real hardware (SCPH-39004) and PCSX2 differ; test on the console.
+The current test console is a PS2 FAT **SCPH-39008**. The previously tested **SCPH-39004** is awaiting repair.
+Verify changes on the console because PCSX2 and real hardware can behave differently.
 More detail is in `.serena/memories/`.
 
 ## Graphics (GS)

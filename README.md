@@ -5,8 +5,8 @@ PC (GML bytecode to C, textures to GS-ready indexed formats, audio to SPU-ADPCM,
 on the console through a small runtime that implements the GameMaker object/room/event model and the GML library.
 
 Test targets: UNDERTALE 1.0u3, Undertale Yellow, DELTARUNE. They are the test suite, not special cases: game-specific
-behaviour never goes into `engine/`. See [docs/status.md](docs/status.md) for what works today (Undertale is playable
-from the Ruins to Snowdin on real hardware, an SCPH-39004 FAT).
+behaviour never goes into `engine/`. The engine has been tested on two PS2 FAT models, SCPH-39004 and SCPH-39008.
+See [docs/status.md](docs/status.md) for current gameplay progress.
 
 **This repository contains no game data.** You must own the games and unpack them yourself; nothing extracted from
 them (textures, audio, packs, generated C) is committed. See [docs/converter.md](docs/converter.md).

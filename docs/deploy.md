@@ -1,6 +1,7 @@
 # Real hardware loop
 
-Target: PS2 FAT (SCPH-39004) with a network adapter and HDD. The console fetches `BOOT.ELF`, `GAME.GMP` and music files from an SMB share on
+This workflow has been tested on PS2 FAT models SCPH-39004 and SCPH-39008 with a network adapter and HDD.
+The console fetches `BOOT.ELF`, `GAME.GMP` and music files from an SMB share on
 the development machine ([smb-share.md](smb-share.md)) with **PS2Deployer**, stores them on the HDD
 (`hdd0:+DEVGAME:/current`) and runs them. Logs are written to the HDD and uploaded back on the next deployer run.
 
