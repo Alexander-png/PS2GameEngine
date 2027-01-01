@@ -356,14 +356,15 @@ GMB(joystick_direction) { (void)self; (void)other; (void)argc; (void)argv; retur
 GMB(joystick_pov) { (void)self; (void)other; (void)argc; (void)argv; return gm_real(-1); }
 
 /* ---------------- sprites / collisions ---------------- */
-extern int gm_dynspr(int spr, int *w, int *h);
-static int spr(int k) { return k >= 0 && k < gm_nsprites; }
-GMB(sprite_get_width) { (void)self; (void)other; int s = A_INT(0), dw = 0; if (gm_dynspr(s, &dw, NULL)) return gm_real(dw); return gm_real(spr(s) ? gm_sprites[s].w : 0); }
-GMB(sprite_get_height) { (void)self; (void)other; int s = A_INT(0), dh = 0; if (gm_dynspr(s, NULL, &dh)) return gm_real(dh); return gm_real(spr(s) ? gm_sprites[s].h : 0); }
-GMB(sprite_get_xoffset) { (void)self; (void)other; int s = A_INT(0); return gm_real(spr(s) ? gm_sprites[s].ox : 0); }
-GMB(sprite_get_yoffset) { (void)self; (void)other; int s = A_INT(0); return gm_real(spr(s) ? gm_sprites[s].oy : 0); }
-GMB(sprite_get_number) { (void)self; (void)other; int s = A_INT(0); return gm_real(spr(s) ? gm_sprites[s].nframes : 0); }
-GMB(sprite_exists) { (void)self; (void)other; return gm_real(spr(A_INT(0)) || gm_dynspr(A_INT(0), NULL, NULL)); }
+#define SPRITE_PROPERTY(fn, value) \
+    GMB(fn) { (void)self; (void)other; const gm_spritedef *d = gm_sprite_info(A_INT(0)); return gm_real(d ? (value) : 0); }
+SPRITE_PROPERTY(sprite_get_width, d->w)
+SPRITE_PROPERTY(sprite_get_height, d->h)
+SPRITE_PROPERTY(sprite_get_xoffset, d->ox)
+SPRITE_PROPERTY(sprite_get_yoffset, d->oy)
+SPRITE_PROPERTY(sprite_get_number, d->nframes)
+SPRITE_PROPERTY(sprite_exists, 1)
+#undef SPRITE_PROPERTY
 static gm_val idof(gm_inst *i) { return gm_real(i ? i->id : -4); }
 GMB(collision_point)
 { (void)other; gm_real_t x = A_REAL(0), y = A_REAL(1); return idof(gm_collide_rect(self, x, y, x, y, A_INT(2), A_INT(4))); }

@@ -33,8 +33,8 @@ static vram_t V[MAXTEX]; static int nt;
 #define CLUT_PAGES 16
 static unsigned char pused[VPAGES], cused[CLUT_PAGES * 32];
 static int tex_first, clut_first, tex_last;
-#define CAP_SLOTS 4                      /* screen captures: 64x64 PSMCT32 = 2 pages each, at the top of VRAM */
-static int cap_used[CAP_SLOTS];
+static int drawing;
+static void finish_draws(void);
 static unsigned frame_no, st_up, st_ev, st_bytes, st_hit;
 static int cur = -1;
 static packet_t *pk; static qword_t *q;
@@ -83,6 +83,18 @@ static void evict(int i)
     v->res = 0; st_ev++;
     if (cur == i) cur = -1;
 }
+static int evict_lru(void)
+{
+    int lru = -1;        /* victim: unreferenced (cached) textures first, then least recently drawn */
+    for (int i = 0; i < nt; i++) {
+        if (!V[i].res || V[i].cap) continue;
+        if (lru < 0 || (V[i].refs > 0) < (V[lru].refs > 0) ||
+            ((V[i].refs > 0) == (V[lru].refs > 0) && (int)(V[i].last - V[lru].last) < 0)) lru = i;
+    }
+    if (lru < 0) return 0;
+    evict(lru);
+    return 1;
+}
 static int make_resident(int t)
 {
     vram_t *v = &V[t];
@@ -91,14 +103,7 @@ static int make_resident(int t)
     for (;;) {
         pg = find_pages(v->np); cb = find_clut(cn);
         if (pg >= 0 && cb >= 0) break;
-        int lru = -1;        /* victim: unreferenced (cached) textures first, then least recently drawn */
-        for (int i = 0; i < nt; i++) {
-            if (!V[i].res || V[i].cap) continue;
-            if (lru < 0 || (V[i].refs > 0) < (V[lru].refs > 0) ||
-                ((V[i].refs > 0) == (V[lru].refs > 0) && (int)(V[i].last - V[lru].last) < 0)) lru = i;
-        }
-        if (lru < 0) return -1;
-        evict(lru);
+        if (!evict_lru()) return -1;
     }
     const void *clut = v->d.clut, *pix = v->d.pixels;
     if (v->d.load && v->d.load(v->d.user, &clut, &pix) != 0) return -1;
@@ -135,7 +140,7 @@ int ge_gfx_init(int w, int h)
     SW = w; SH = h; scale = 2.0f; VWc = w / 2; VHc = h / 2;
     int fbpages = ((SW + 63) / 64) * ((SH + 31) / 32);
     for (int k = 0; k < 2; k++) { fbs[k].width = SW; fbs[k].height = SH; fbs[k].mask = 0; fbs[k].psm = GS_PSM_32; fbs[k].address = k * fbpages * 2048; }
-    clut_first = 2 * fbpages; tex_first = clut_first + CLUT_PAGES; tex_last = VPAGES - CAP_SLOTS * 2;
+    clut_first = 2 * fbpages; tex_first = clut_first + CLUT_PAGES; tex_last = VPAGES;
     zb.enable = 0; zb.mask = 0; zb.method = 0; zb.zsm = 0; zb.address = 0;
     dma_channel_initialize(DMA_CHANNEL_GIF, NULL, 0);
     dma_channel_fast_waits(DMA_CHANNEL_GIF);
@@ -189,14 +194,19 @@ ge_tex_t ge_gfx_capture(int x, int y, int *w, int *h)
 {
     if (x < 0) { *w += x; x = 0; }
     if (y < 0) { *h += y; y = 0; }
-    if (*w > 64) *w = 64;
-    if (*h > 64) *h = 64;
-    if (x + *w > SW) *w = SW - x;
-    if (y + *h > SH) *h = SH - y;
+    if (*w > SW - x) *w = SW - x;
+    if (*h > SH - y) *h = SH - y;
     if (*w <= 0 || *h <= 0) return -1;
-    int s = 0;
-    while (s < CAP_SLOTS && cap_used[s]) s++;
-    if (s == CAP_SLOTS) return -1;
+
+    /* PSMCT32 pages are 64x32. Pin the copy until sprite_delete, sharing
+     * the texture heap so large snapshots cost nothing between effects. */
+    int width = (*w + 63) / 64;
+    int pages = width * ((*h + 31) / 32);
+    if (pages > tex_last - tex_first) return -1;
+    if (drawing) finish_draws();
+    int page;
+    while ((page = find_pages(pages)) < 0)
+        if (!evict_lru()) return -1;
     int slot = -1;
     if (nt < MAXTEX) slot = nt++;
     else {
@@ -206,15 +216,15 @@ ge_tex_t ge_gfx_capture(int x, int y, int *w, int *h)
     }
     vram_t *v = &V[slot];
     memset(v, 0, sizeof *v);
-    v->d.key = 0xFFFF0000u + s; v->d.w = *w; v->d.h = *h; v->d.stride = 64;
-    v->cap = 1; v->res = 1; v->refs = 1; v->psm = GS_PSM_32; v->tbw = 64; v->tw = 6; v->th = 6; v->np = 2;
-    v->page = tex_last + s * 2; v->last = frame_no;
-    cap_used[s] = 1;
-    flush_mid();
+    v->d.w = *w; v->d.h = *h; v->d.stride = width * 64;
+    v->cap = 1; v->res = 1; v->refs = 1; v->psm = GS_PSM_32;
+    v->tbw = width * 64; v->tw = ilog2(*w); v->th = ilog2(*h);
+    v->np = pages; v->page = page; v->last = frame_no;
+    memset(pused + page, 1, pages);
     qword_t *p = pk->data;
     PACK_GIFTAG(p, GIF_SET_TAG(5, 1, 0, 0, GIF_FLG_PACKED, 1), GIF_REG_AD); p++;
-    /* local -> local copy from the finished frame (the buffer that is on screen) */
-    PACK_GIFTAG(p, GS_SET_BITBLTBUF(fbs[back ^ 1].address >> 6, SW >> 6, GS_PSM_32, v->page * 32, 1, GS_PSM_32), GS_REG_BITBLTBUF); p++;
+    /* Draw events sample the current target. Step events see the last completed frame. */
+    PACK_GIFTAG(p, GS_SET_BITBLTBUF(fbs[drawing ? back : back ^ 1].address >> 6, SW >> 6, GS_PSM_32, v->page * 32, width, GS_PSM_32), GS_REG_BITBLTBUF); p++;
     PACK_GIFTAG(p, GS_SET_TRXPOS(x, y, 0, 0, 0), GS_REG_TRXPOS); p++;
     PACK_GIFTAG(p, GS_SET_TRXREG(*w, *h), GS_REG_TRXREG); p++;
     PACK_GIFTAG(p, GS_SET_TRXDIR(2), GS_REG_TRXDIR); p++;
@@ -226,8 +236,7 @@ ge_tex_t ge_gfx_capture(int x, int y, int *w, int *h)
 void ge_gfx_capture_free(ge_tex_t t)
 {
     if (t < 0 || t >= nt || !V[t].cap) return;
-    int s = (int)(V[t].d.key - 0xFFFF0000u);
-    if (s >= 0 && s < CAP_SLOTS) cap_used[s] = 0;
+    memset(pused + V[t].page, 0, V[t].np);
     if (cur == t) cur = -1;
     V[t].cap = 0; V[t].res = 0; V[t].refs = 0; V[t].d.key = 0;
 }
@@ -241,6 +250,7 @@ void ge_gfx_tex_prefetch(ge_tex_t t)
 
 void ge_gfx_frame_begin(uint32_t bg)
 {
+    drawing = 1;
     q = pk->data; cur = -1; cur_color = 0xFFFFFFFFu; col_ok = 1; frame_no++; cl_on = 0;
     q = draw_setup_environment(q, 0, &fbs[back], &zb);
     q = draw_disable_tests(q, 0, &zb);
@@ -301,7 +311,7 @@ void ge_gfx_draw_xf(ge_tex_t t, int sx, int sy, int w, int h, float ax, float ay
     }
     if (newtex) {
         cur = t; vram_t *v = &V[t];
-        if (v->cap) { PACK_GIFTAG(q, GS_SET_TEX0(v->page * 32, 1, GS_PSM_32, 6, 6, 0, 0, 0, 0, 0, 0, 0), GS_REG_TEX0_1); }
+        if (v->cap) { PACK_GIFTAG(q, GS_SET_TEX0(v->page * 32, v->tbw >> 6, GS_PSM_32, v->tw, v->th, 0, 0, 0, 0, 0, 0, 0), GS_REG_TEX0_1); }
         else { PACK_GIFTAG(q, GS_SET_TEX0(v->page * 32, v->tbw >> 6, v->psm, v->tw, v->th, 1, 0, v->clut, cpsm, 0, 0, 1), GS_REG_TEX0_1); }
         q++;
     }
@@ -360,7 +370,7 @@ void ge_gfx_draw(ge_tex_t t, int x, int y, int sx, int sy, int w, int h)
     ge_gfx_draw_xf(t, sx, sy, w, h, (float)x, (float)y, 0, 0, 1, 1, 0, 0xFFFFFFFFu);
 }
 
-void ge_gfx_frame_end(void)
+static void finish_draws(void)
 {
     *GS_REG_CSR = 2;
     PACK_GIFTAG(q, GIF_SET_TAG(1, 1, 0, 0, GIF_FLG_PACKED, 1), GIF_REG_AD); q++;
@@ -368,6 +378,12 @@ void ge_gfx_frame_end(void)
     send_normal(pk->data, q);
     q = pk->data;
     while (!(*GS_REG_CSR & 2)) ;
+}
+
+void ge_gfx_frame_end(void)
+{
+    finish_draws();
+    drawing = 0;
     graph_wait_vsync();                                           /* show the finished buffer at vblank: no tearing, no half-cleared frames on screen */
     graph_set_framebuffer_filtered(fbs[back].address, SW, GS_PSM_32, 0, 0);
     back ^= 1;

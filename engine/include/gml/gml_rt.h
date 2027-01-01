@@ -34,6 +34,10 @@ extern char gm_save_dir[256];
 typedef struct gm_spritedef { const char *name; int w, h, ox, oy, left, right, bottom, top, nframes; const unsigned char *mask; } gm_spritedef;   /* mask: 1bpp precise collision mask (rows padded to bytes), NULL = bounding box */
 extern const gm_spritedef gm_sprites[];
 extern const int gm_nsprites;
+#define GM_CAPTURE_BASE 30000
+#define GM_CAPTURE_COUNT 4
+extern gm_spritedef gm_captures[GM_CAPTURE_COUNT];
+const gm_spritedef *gm_sprite_info(int sprite);
 typedef struct gm_pathdef { int smooth, closed, prec, n; const float *pts; } gm_pathdef;   /* pts: x,y,speed% per point */
 extern const gm_pathdef gm_paths[];
 extern const int gm_npaths;

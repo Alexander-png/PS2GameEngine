@@ -6,6 +6,16 @@
 #include "gml/gml_rt.h"
 
 gm_hooks gm_hk;
+gm_spritedef gm_captures[GM_CAPTURE_COUNT];
+
+const gm_spritedef *gm_sprite_info(int sprite)
+{
+    if (sprite >= 0 && sprite < gm_nsprites) return &gm_sprites[sprite];
+    if (sprite < GM_CAPTURE_BASE || sprite >= GM_CAPTURE_BASE + GM_CAPTURE_COUNT) return NULL;
+    const gm_spritedef *d = &gm_captures[sprite - GM_CAPTURE_BASE];
+    return d->nframes ? d : NULL;
+}
+
 int gm_room_cur = -1, gm_room_next = -1;
 gm_real_t gm_room_speed = 30;
 uint64_t gm_frame;
@@ -146,8 +156,8 @@ static gm_val bi_get(gm_inst *i, int kind, int off)
         return gm_real(kind == K_BBL ? l : kind == K_BBR ? r : kind == K_BBT ? t : b);
     }
     case K_SPW: case K_SPH: case K_SPX: case K_SPY: case K_IMN: {
-        if (i->sprite < 0 || i->sprite >= gm_nsprites) return gm_real(0);
-        const gm_spritedef *d = &gm_sprites[i->sprite];
+        const gm_spritedef *d = gm_sprite_info(i->sprite);
+        if (!d) return gm_real(0);
         return gm_real(kind == K_SPW ? d->w * i->image_xscale : kind == K_SPH ? d->h * i->image_yscale :
                        kind == K_SPX ? d->ox * i->image_xscale : kind == K_SPY ? d->oy * i->image_yscale : d->nframes);
     }

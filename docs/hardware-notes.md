@@ -38,6 +38,29 @@ The first stop reported no read of `AUDIO.ELF`. Retrying the stop confirmed both
 A subsequent production ELF transfer and stop also completed with a successful loader handshake.
 Only the development session provided visual confirmation of game startup.
 
+## Muffet chase (r099)
+
+The battle ran for 4,415 frames at 30.3 FPS. The player reported invisible hazards
+that still dealt damage. The attack captures the battle area during Draw, covers it
+and redraws the snapshot with a moving origin. A host scene using the generated
+events reproduced the blank area. The old 64×64 crop missed both hazards.
+A 392×248 test capture with the requested pivot restored both on the host.
+
+On PS2, finish queued drawing before a local GS copy from the active draw target.
+Between frames use the displayed buffer. Allocate PSMCT32 capture pages in 64×32
+units, pin them until release and use the same stride for transfer and sampling.
+The 392×248 example occupies 56 pages (448 KiB) while live.
+
+The player confirmed that the invisible hazards were fixed on PS2. In r100 the
+Muffet battle ran for 8,122 frames at 30.3 FPS, then play continued through the CORE.
+Runs r100–r103 all exited normally. In r103 the final writes to `file0`, `file9` and
+`undertale.ini` succeeded in `room_castle_finalshoehorn` before the throne room.
+The save coincided with an 819 ms frame, consistent with the known save pause.
+
+The same screen capture script is used by wave effects, the lab camera and
+elevator, and the Flowey heart defeat effect. The latter requests a full
+640×480 snapshot. Check these separately on hardware when encountered.
+
 ## Graphics (GS)
 
 - **UV registers are 14 bits (12.4 fixed point).** A source coordinate of texel 1024 (16384) wraps to 0. A sprite whose

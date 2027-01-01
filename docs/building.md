@@ -39,6 +39,10 @@ Arguments are processed in order; room names are case-sensitive. `tools/gmltest/
 runs `SCR_GAMESTART` and 200 frames in every room and logs crashes, timeouts and unimplemented functions.
 Debug environment variables for the host renderer: `GT_LIST`, `GT_STAT`, `GT_BIG`, `GT_TEXDBG`, `GT_DRAWDBG`.
 
+After building a graphics harness, run `tools/gmltest/test_capture.sh build-host`
+from the project root (substitute your harness directory). This tests capture,
+overdraw and redraw with a pivot, edge clipping, slot reuse and full-screen input.
+
 ## Profiling
 
 `gm_prof_*` (in `engine/core/gml_inst.c`) times draw events per object plus a few hot builtins. Enable it with

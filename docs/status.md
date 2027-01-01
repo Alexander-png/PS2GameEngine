@@ -2,7 +2,7 @@
 
 ## Works (verified on real hardware unless noted)
 
-- Undertale v1.0u3 (Russian): playable through the Ruins, Snowdin, Waterfall and Hotland to the cooking show entrance (Mad Dummy, Undyne fights verified); sound and music; saves; room backgrounds (script driven
+- Undertale v1.0u3 (Russian): playable through the Ruins, Snowdin, Waterfall, Hotland and the CORE to the room before Asgore’s throne room (Mad Dummy, Undyne and Muffet fights verified); sound and music; saves; room backgrounds (script driven
   `background_*`; Snowdin Town background verified on the host only).
 - Converter: textures, sprites, tilesets, rooms (GMS1 and GMS2 parsers), audio, bytecode to C for GMS1 bytecode; reproducible pack.
 - Host harness with a software renderer for headless room checks and screenshots.
@@ -12,7 +12,7 @@
 
 ## Hardware milestones
 
-- [ ] Reach and defeat Omega Flowey on PS2 without softlocks, crashes or errors. Continue from the Hotland cooking show entrance reached in r091.
+- [ ] Reach and defeat Omega Flowey on PS2 without softlocks, crashes or errors. Continue from the save in `room_castle_finalshoehorn` (r103), just before Asgore’s throne room.
 - [ ] Complete the Neutral ending.
 - [ ] Complete the True Pacifist ending.
 
@@ -60,7 +60,7 @@ Continue the hardware walkthrough with the production runner. These improvements
 ## Backlog
 
 - Undyne pre-battle cutscene (room_water_undynefinal): zoom (view_wview/hview) and tilt (`view_angle`, whole-screen rotation in `ge_gfx_draw_xf`/`ge_gfx_flat`) run on hardware and the view is centred on the trigger object; still to compare with the original frame by frame (flash/fade colours, tilt angles, huge rotated fader quads are not clipped in the rotated path).
-- Screen-capture sprites (`sprite_create_from_surface`): the PS2 copy is verified only on the host; 64x64 max, 4 slots.
+- Screen-capture sprites (`sprite_create_from_surface`) now retain the requested dimensions and origin. Four slots share texture VRAM. [Muffet chase](hardware-notes.md#muffet-chase-r099) verified on the host and confirmed fixed on PS2 in r100.
 - Undertale Yellow and DELTARUNE: the newer ("V2") bytecode in `gml2c.py`; GMS2 layers, sequences, shaders; DELTARUNE video playback is verified only in test programs.
 - Large arrays in the credits rooms; precise collision masks for GMS2 formats; blend/stretch for dynamic backgrounds.
 - Speed: `obj_snowfloor` script; generally any room under 30 fps (build with `-DGM_PROFILE` to check the `draw-prof` lines).
