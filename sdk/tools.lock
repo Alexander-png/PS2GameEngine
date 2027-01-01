@@ -1,0 +1,5 @@
+# Linux x86-64 bundle includes both cross compilers, full ps2sdk, ps2client and ps2-packer.
+PS2DEV_URL=https://github.com/ps2dev/ps2dev/releases/download/v2.0.0/ps2dev-ubuntu-latest.tar.gz
+PS2DEV_SHA256=c8e5dedccf62084d476894e88cd0451b57f1ed288e741eb3c1263010aaffc028
+PS2LINK_REV=22c08eb21fab9effb239f5c22a97984fedac3b6e
+DEPLOYER_REV=c3b78a38e0f77a480116d00acd50e22d299386fa

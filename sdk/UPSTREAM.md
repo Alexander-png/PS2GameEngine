@@ -4,7 +4,9 @@ The engine pins [ps2dev/ps2sdk](https://github.com/ps2dev/ps2sdk/commit/88b94d2e
 at 88b94d2e9f33ac94eaa78cff827dcd7b7502bb8c (v2.0.0-275, 2026-12-27). Keep the AFL-3.0 license in sdk/src/LICENSE.
 
 `sdk/setup.sh` checks out the pinned source into the ignored `sdk/src` directory and applies `sdk/patches/*.patch`.
-`sdk/build.sh` installs to `sdk/ps2sdk` and uses the cross compilers from `/usr/local/ps2dev`.
+`sdk/build.sh` installs to `sdk/ps2sdk` and uses the cross compilers from `$PS2DEV` (default `/usr/local/ps2dev`).
+Set `PS2SDK_SOURCE` to a local clone containing the pinned revision to avoid fetching the source again.
+The [toolchain lock](tools.lock) separately pins the full SDK bundle used by LINKPACK and PS2Deployer.
 It defaults to a serial build because parallel recursive makes can overwrite EE kernel objects during linking.
 
 ## Engine changes

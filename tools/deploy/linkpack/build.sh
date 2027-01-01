@@ -6,6 +6,7 @@ if [[ $# != 3 ]]; then
     exit 2
 fi
 base=$(cd "$(dirname "$0")" && pwd)
+source "$base/../../../sdk/tools.lock"
 source_dir=$(realpath "$1")
 config=$(realpath "$2")
 out=$(realpath -m "$3")
@@ -16,7 +17,7 @@ build=$(mktemp -d)
 trap 'rm -rf -- "$build"' EXIT
 git clone -q --no-hardlinks --local "$source_dir" "$build"
 cd "$build"
-git checkout -q --detach 22c08eb21fab9effb239f5c22a97984fedac3b6e
+git checkout -q --detach "$PS2LINK_REV"
 git apply --unidiff-zero "$base/loader.patch"
 
 # Some launchers cannot open IPCONFIG.DAT. Embed the same fallback locally.
@@ -38,7 +39,7 @@ header.write_text(text)
 PY
 cc -Wall -Werror -Iee -I"$PS2SDK/ee/include" -I"$PS2SDK/common/include" "$base/test-browser.c" -o test-browser
 ./test-browser
-make ee/ps2link.elf
+make ee/ps2link.elf APP_VERSION=latest
 # Exit by returning from main. Do not reintroduce either OSD launcher.
 if grep -Eq '[[:space:]](SetArg|_kExecArg|_?ExecOSD)$' ee/ps2link.map ||
    ! grep -Eq '[[:space:]]KExit$' ee/ps2link.map; then

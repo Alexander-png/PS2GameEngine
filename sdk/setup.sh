@@ -5,7 +5,7 @@ set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 COMMIT=88b94d2e9f33ac94eaa78cff827dcd7b7502bb8c
 [ -e "$HERE/src" ] && { echo "sdk/src exists; remove it first to re-run"; exit 1; }
-git clone https://github.com/ps2dev/ps2sdk "$HERE/src"
+git clone --no-hardlinks "${PS2SDK_SOURCE:-https://github.com/ps2dev/ps2sdk}" "$HERE/src"
 cd "$HERE/src"
 git checkout -q "$COMMIT"
 rm -rf .git
