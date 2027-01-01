@@ -8,7 +8,7 @@ EE_CFLAGS += -O2 -I$(ENG)/include $(EXTRA)
 all: $(EE_BIN)
 clean:
 	rm -rf $(EE_BIN) $(EE_OBJS) *_irx.c build
-build/iop/engsnd.irx: $(AT)/iop/engsnd.c $(AT)/iop/irx_imports.h $(AT)/iop/imports.lst
+build/iop/engsnd.irx: $(AT)/iop/engsnd.c $(AT)/iop/irx_imports.h $(AT)/iop/imports.lst $(AT)/iop/Makefile Makefile
 	rm -rf build/iop; mkdir -p build/iop
 	cp $(AT)/iop/engsnd.c $(AT)/iop/irx_imports.h $(AT)/iop/Makefile build/iop/
 	python3 -c "s=open('$(AT)/iop/imports.lst').read().replace('ioman_IMPORTS_start\nI_open\nI_close\nI_read\nI_lseek\nioman_IMPORTS_end','iomanX_IMPORTS_start\nI_iomanX_open\nI_iomanX_close\nI_iomanX_read\nI_iomanX_lseek\niomanX_IMPORTS_end'); open('build/iop/imports.lst','w').write(s)"

@@ -17,7 +17,11 @@
 set -e
 NAME=${1:?usage: build_game.sh <name> <game_dir> [share_dir]}
 GAME=$(realpath "${2:?game dir with data.win}")
-SHARE=${3:-/srv/ps2engine}
+SHARE=$(realpath -m "${3:-/srv/ps2engine}")
+mkdir -p "$SHARE"
+for tool in ffmpeg ffprobe; do
+    command -v "$tool" >/dev/null || { echo "Missing $tool for audio conversion" >&2; exit 1; }
+done
 cd "$(dirname "$0")"
 mkdir -p out logs
 T=tools

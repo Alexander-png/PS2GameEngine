@@ -39,6 +39,10 @@ iop/englog.irx: iop/englog.c iop/irx_imports.h iop/imports.lst iop/Makefile engl
 	$(MAKE) -C iop all
 englog_irx.c: iop/englog.irx
 	$(PS2SDK)/bin/bin2c $< $@ englog_irx
+# Reuse the HDD (iomanX) variant. hwaudio owns its build and dependencies.
+.PHONY: check-engsnd
+../hwaudio/build/iop/engsnd.irx: check-engsnd
+	$(MAKE) -C ../hwaudio build/iop/engsnd.irx
 engsnd_x_irx.c: ../hwaudio/build/iop/engsnd.irx
 	$(PS2SDK)/bin/bin2c $< $@ engsnd_x_irx
 %_irx.c: $(PS2SDK)/iop/irx/%.irx
