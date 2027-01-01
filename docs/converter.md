@@ -11,7 +11,7 @@ converter/build_game.sh undertale games/UnderTale
 ```
 
 `<game_dir>` holds `data.win` (and the external `.ogg` files if the game has any). `share_dir` (default
-`/srv/ps2engine`) receives the music `.vas` files. Verified on UNDERTALE v1.0u3: the result is byte-identical to the
+`/srv/ps2engine`) receives the sound bank `snd.bnk` and music `.vas` files. For the first sync include music with `mkmanifest.py --all` as shown in the [quick start](quickstart.md). Verified on UNDERTALE v1.0u3: the result is byte-identical to the
 pack that runs on the console (about 40 MB, 335 rooms) and takes a few minutes; the 400 MB of music dominates.
 
 ## What the steps do

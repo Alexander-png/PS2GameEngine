@@ -16,6 +16,21 @@
 - [ ] Complete the Neutral ending.
 - [ ] Complete the True Pacifist ending.
 
+## Reproducing the hardware workflow
+
+The [quick start](quickstart.md) covers toolchain pins, the automatic HDD audio driver build,
+PS2Deployer with log uploads, LINKPACK and first-sync validation. Only the local deployer
+binary contains credentials. Keep it outside the share.
+
+Clean-checkout verification on Linux x86-64 used the pinned bundle, public source checkouts
+and a local Undertale v1.0u3 Russian installation. All 335 rooms converted, the host entered
+the intro and the game pack matched hardware CRC32 `024E0D11`. Both runners, the audio helper,
+LINKPACK and PS2Deployer built successfully. All 11 offline tests and all 158 first-sync
+manifest checks passed, including 153 music files. Rebuilding the runners preserved their hashes.
+These fresh executables differ from the previously deployed builds. The new bundle and test
+network configuration have only been checked on the host. A hardware test still needs the
+console's real settings, an SMB sync, a load, a quit and a log upload.
+
 ## PS2Link follow-ups
 
 Continue the hardware walkthrough with the production runner. These improvements can wait.
@@ -49,5 +64,5 @@ Continue the hardware walkthrough with the production runner. These improvements
 - Undertale Yellow and DELTARUNE: the newer ("V2") bytecode in `gml2c.py`; GMS2 layers, sequences, shaders; DELTARUNE video playback is verified only in test programs.
 - Large arrays in the credits rooms; precise collision masks for GMS2 formats; blend/stretch for dynamic backgrounds.
 - Speed: `obj_snowfloor` script; generally any room under 30 fps (build with `-DGM_PROFILE` to check the `draw-prof` lines).
-- Tooling: header dependency tracking in `tools/gmrun/Makefile`; log run-number collisions; HDD free-space query; PS2Deployer into this repository.
+- Tooling: header dependency tracking in `tools/gmrun/Makefile`; log run-number collisions; HDD free-space query.
 - Retest by the user: Snowdin Town background and the cleaned release build on the console.

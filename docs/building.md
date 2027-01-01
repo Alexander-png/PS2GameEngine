@@ -10,6 +10,11 @@ All commands from the repository root, after `. sdk/env.sh` (see [setup.md](setu
 make -C tools/gmrun GEN=../../converter/out/gen_undertale EXTRA="-DHDD_BOOT"
 ```
 
+Both runner targets automatically build the HDD version of `engsnd.irx` through
+`tools/hwaudio` and embed it alongside `englog.irx`. No prebuilt audio objects are required.
+Before changing games, run `make -C tools/gmrun clean` with the previous `GEN` path
+while the old generated files are still present.
+
 Usually you use the deploy wrapper, which also strips the ELF and stages it ([deploy.md](deploy.md)).
 Useful `EXTRA` defines: `-DHDD_BOOT` (boot from HDD, log to `hdd0:+DEVGAME:/current/logs`), `-DSTART_ROOM=<n>`,
 `-DBOOT_SCRIPT=\"SCR_GAMESTART\"`, `-DOVERLAY_ON` (profiling overlay; SELECT toggles it at run time).

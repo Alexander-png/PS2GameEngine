@@ -51,9 +51,9 @@ Log in again so the new group applies to your shell. Test from another machine:
 
 ## Network
 
-- The VM must use a bridged adapter (a NAT adapter hides it from the console).
-- PS2 side: the network adapter's IP settings come from the HDD network config; give the VM a fixed IP or a DHCP reservation, since the address is compiled into PS2Deployer.
-- Firewall: allow TCP 139 and 445.
+- For a VM, use a bridged adapter on the isolated console network.
+- The [deployer build](quickstart.md#3-build-the-loader-and-the-console-installer) embeds the console settings from `IPCONFIG.DAT` and the SMB host address. Reserve both addresses.
+- Restrict access to the console network. The deployer defaults to TCP 445. If you use a redirected port, set `SMB_PORT` when building it.
 
 ## Troubleshooting
 

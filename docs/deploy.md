@@ -5,11 +5,13 @@ The console fetches `BOOT.ELF`, `GAME.GMP` and music files from an SMB share on
 the development machine ([smb-share.md](smb-share.md)) with **PS2Deployer**, stores them on the HDD
 (`hdd0:+DEVGAME:/current`) and runs them. Logs are written to the HDD and uploaded back on the next deployer run.
 
+For a first installation follow the [quick start](quickstart.md), including the full music manifest.
+
 ## One iteration
 
 1. On the PC, from the repository root:
    ```sh
-   (setsid nohup sh tools/deploy/deploy_gmrun.sh converter/out/undertale.gmpk converter/out/gen_undertale > /tmp/dep.log 2>&1 &)
+   (setsid nohup tools/deploy/deploy_gmrun.sh converter/out/undertale.gmpk converter/out/gen_undertale > /tmp/dep.log 2>&1 &)
    ```
    It builds gmrun (about 40 s incremental), strips the ELF and stages `BOOT.ELF`, `GAME.GMP`, `manifest.txt` in
    `/srv/ps2engine` (`mkmanifest.py` lists the files and sizes; it skips `*.vas` unless `--all`, so the music is only
@@ -130,15 +132,15 @@ audio blocks played, underruns and errors. The separate `mpegtest` program exerc
 
 ## PS2Deployer
 
-A separate project (not part of this repository yet): a small PS2 program that talks SMB to the share and syncs the files.
-It is built with the **system** ps2sdk, because the vendored SDK has no network modules:
+Build [PS2Deployer](https://github.com/Alexander-png/ps2-deployer) with the
+[standalone installer procedure](quickstart.md#3-build-the-loader-and-the-console-installer).
+The wrapper uses the full SDK, checks out the pinned commit in a temporary directory
+and applies `tools/deploy/deployer/log-upload.patch`. The unmodified upstream revision
+does not upload our logs. The uploader handles up to 64 text logs per run and renames
+each successfully uploaded local file with a `.sent` suffix.
 
-```sh
-make BUILD=build-engine SHARE=ps2engine SERVER=<ip of the dev machine>
-```
-
-The server address, share name and credentials are compile-time macros. The share user is `ps2deploy`; its password
-is not in this repository. Put the VM on a **bridged** network adapter, otherwise the console cannot reach it.
+The deployer embeds the SMB password and network settings. Store it privately outside
+the share and rebuild it when these change. Rebuild LINKPACK if the console IP changes.
 
 ## Reading logs
 

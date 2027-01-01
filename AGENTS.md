@@ -1,7 +1,8 @@
 # Instructions for agents
 
-Read README.md and docs/status.md first. This file is the working agreement; the long-form engineering history is in
-`.serena/memories/` (core.md, game_unpacking.md, hardware_docs.md; the other files there are reference notes).
+Read README.md, docs/status.md and docs/quickstart.md first. This file is the working agreement.
+The checked-in scripts and docs are sufficient for setup. Optional history in `.serena/memories/`
+may help with investigation. Do not rely on another agent's memory or untracked sibling builds.
 
 ## Hard rules
 
@@ -16,17 +17,38 @@ Read README.md and docs/status.md first. This file is the working agreement; the
 
 ## Environment
 
-- Language C (engine, runtime) and Python 3 (converter). Compilers: `/usr/local/ps2dev`; SDK: vendored, `. sdk/env.sh` in every new shell (variables are not persistent).
-- In the Serena MCP shell: if it reports "No active project", call `activate_project PS2GameEngine`. Calls time out at about 60 s: run long jobs detached
-  (`(setsid nohup <cmd> > /tmp/x.log 2>&1 &)`) and poll the log. The Serena shell and the cloud sandbox are different machines: write project files
-  through Serena (`create_text_file` or shell heredocs), not with a local Write tool.
-- Pillow is available in `/usr/bin/python3` on the dev machine; numpy is not.
-- Images: convert to PNG, copy into a connected folder and stage with `device_stage_files` before viewing.
+- Use Bash on Linux. For a new checkout follow [the quick start](docs/quickstart.md).
+  Run `sdk/fetch-tools.sh scratch/tools` once for the locked Linux x86-64 tools.
+  In each shell set `export PS2DEV="$PWD/scratch/tools/ps2dev"` from the root when using that bundle.
+  Existing full installations default to `/usr/local/ps2dev`. Run `sdk/setup.sh` and `sdk/build.sh`
+  once, then `source sdk/env.sh` in every shell. Build the engine SDK serially.
+- The engine uses the patched SDK without networking or gsKit. The two loader build scripts select
+  the full network SDK. Keep tool revisions and checksums in `sdk/tools.lock` and the engine SDK pin
+  in `sdk/setup.sh`. Update `sdk/UPSTREAM.md` when revising the SDK.
+- If Serena is available, activate PS2GameEngine. Use paths and tools in the same workspace as the
+  checkout. Capture long build logs under ignored `scratch/` and check exit codes before staging.
 
 ## Workflow
 
-- Convert with `converter/build_game.sh`, check on the host harness (`docs/building.md`), deploy with `tools/deploy/deploy_gmrun.sh`, have the user run
-  PS2Deployer, play, run it again, then read `/srv/ps2engine/logs/*`. Logs are split per area; the newest `gmrun-rNNN-*.txt` is the latest run.
+- For clean verification use a fresh checkout and an empty local stage. Pass its path explicitly
+  to both `converter/build_game.sh` and `tools/deploy/deploy_gmrun.sh`. Defaults target the live share.
+  Build with the user's own game files. Never copy generated objects from a previous checkout.
+  Run the host smoke test in [quickstart.md](docs/quickstart.md) and
+  `python3 -m unittest discover -s tools/deploy -p 'test_*.py'`.
+- Both console runners build the HDD audio and logging modules automatically. Keep `BOOT.ELF`
+  for normal play and use `DEVLINK=1` for `DEV.ELF`. Verify a full local stage with
+  `python3 tools/deploy/verify_stage.py "$stage" tools/gmrun/DEV.ELF` after generating the full manifest.
+- For hardware deployment mirror only intended files to the configured share, normally
+  `/srv/ps2engine`. Preserve saves and logs. Run `python3 tools/deploy/mkmanifest.py /srv/ps2engine`
+  with `--all` for the first sync or a music change. Verify the manifest after the final copy.
+  Never stage the credential-bearing deployer ELF. Build it privately as described in the quick start.
+- The user runs PS2Deployer to sync, launches the game, quits with physical SELECT+START to flush logs
+  and runs PS2Deployer again to upload them. Inspect the newest `logs/gmrun-rNNN.txt` on the share.
+- For remote work use [the PS2Link guide](docs/deploy.md). Start LINKPACK with matching HDD assets.
+  Launch resets the console program. Avoid interrupting an active walkthrough or save. For live logs,
+  controller commands and screenshots use `tools/deploy/run_ps2link.sh --dev tools/gmrun/DEV.ELF`
+  and `python3 tools/deploy/devlink.py` in another shell. Detach and wait for the client before stopping.
+  Confirm SPU2 mute and loader reconnect. The idle Browser chord is L1+R1+Start+Select for one second.
 - After changing a struct in a header, delete `tools/gmrun/*.o` except the three `*_irx.o` (no header dependency tracking).
 - Performance work: use the `draw-prof` lines first, then optimise; keep the semantic caches correct (`inst_epoch`, see hardware-notes.md).
 - Keep debug code out of commits (temporary logging, inspectors). Use the profiler hooks and env-var debug of the host renderer instead.

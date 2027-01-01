@@ -1,23 +1,41 @@
 # Work environment
 
-The project was developed on Arch Linux (a VirtualBox VM). Anything similar works.
+Start with [the clean checkout guide](quickstart.md). These are the host dependencies
+and the alternatives for an existing PS2DEV installation.
 
 ## 1. Packages
 
 ```sh
-sudo pacman -S --needed base-devel git python python-pillow samba
-# optional: emulator + virtual gamepad + screenshots
-sudo pacman -S --needed pcsx2 python-evdev grim ffmpeg
+sudo pacman -S --needed base-devel git curl tar gzip patch python python-pillow ffmpeg
+# On the isolated SMB server
+sudo pacman -S --needed samba
+# Optional emulator and desktop tools
+sudo pacman -S --needed pcsx2 python-evdev grim
 ```
 
-Python 3.11+ and Pillow are all the converter needs. The converter has no other Python dependencies.
+[The Arch package lock](../sdk/arch-packages.lock) records the exact host package
+versions for the clean build. Compare installed versions with
+`pacman -Q $(cut -d' ' -f1 sdk/arch-packages.lock)` on Arch. The scripts do not
+change host packages. Use Python 3.11+ with Pillow and the FFmpeg suite for conversion.
 
-## 2. PS2 toolchain (ps2dev)
+## 2. PS2 toolchain
 
-Install the cross compilers from <https://github.com/ps2dev/ps2dev> (its README has the one-shot script) into
-`/usr/local/ps2dev` (`PS2DEV=/usr/local/ps2dev`). You need `ee/` and `iop/` compilers (`mips64r5900el-ps2-elf-gcc`,
-`mipsel-none-elf-gcc`). The engine uses libdraw and raw GIF packets. The toolchain's own ps2sdk is only used for PS2Deployer (see
-[deploy.md](deploy.md)); the engine builds against the vendored one below.
+```bash
+sdk/fetch-tools.sh scratch/tools
+export PS2DEV="$PWD/scratch/tools/ps2dev"
+```
+
+[tools.lock](../sdk/tools.lock) pins the Linux x86-64 PS2DEV 2.0.0 bundle by
+SHA-256, including the EE and IOP compilers, full network SDK, ps2client and
+ps2-packer. It also pins [PS2Link](https://github.com/ps2dev/ps2link) and
+[PS2Deployer](https://github.com/Alexander-png/ps2-deployer). The installer
+requires a new destination. Pass a cached archive as a second argument to
+skip the bundle download. Both Git repositories are still fetched.
+
+A complete system toolchain at `/usr/local/ps2dev` works without the export.
+If using that option, supply local clones containing the pinned commits to the
+two loader build scripts. Keep PS2DEV and the repository in paths without spaces.
+The engine uses raw GIF packets and libdraw. It has no gsKit dependency.
 
 ## 3. The pinned SDK
 

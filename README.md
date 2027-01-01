@@ -28,12 +28,10 @@ them (textures, audio, packs, generated C) is committed. See [docs/converter.md]
 
 ## Quick start
 
-```sh
-sdk/setup.sh && sdk/build.sh                 # once: fetch + build the pinned ps2sdk       (docs/setup.md)
-mkdir -p games && cp -r "<your>/UnderTale" games/          # your own copy, git-ignored
-converter/build_game.sh undertale games/UnderTale          # unpack + convert              (docs/converter.md)
-tools/deploy/deploy_gmrun.sh converter/out/undertale.gmpk converter/out/gen_undertale   # build + stage for the console (docs/deploy.md)
-```
+Follow [From a clean checkout to a PS2 HDD](docs/quickstart.md) for the pinned
+toolchain, game conversion, host smoke test, both runners, PS2Deployer with log
+upload and live PS2Link controls. You can build and check a complete first-sync
+directory without connecting to a console.
 
 ## Documentation
 
