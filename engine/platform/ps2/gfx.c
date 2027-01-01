@@ -372,3 +372,25 @@ void ge_gfx_frame_end(void)
     graph_set_framebuffer_filtered(fbs[back].address, SW, GS_PSM_32, 0, 0);
     back ^= 1;
 }
+
+#ifdef GM_DEVLINK
+#include <screenshot.h>
+#include <unistd.h>
+
+/* Read the last completed front buffer between frames. libdebug takes
+ * GS block units and derives the buffer stride from the transfer width. */
+int devlink_capture(int fd)
+{
+    static unsigned char rows[640 * 4 * 8] __attribute__((aligned(64)));
+    if (SW != 640 || SH != 480) return -1;
+    for (int y = 0; y < SH; y += 8) {
+        if (!ps2_screenshot(rows, fbs[back ^ 1].address >> 6, 0, y, SW, 8, GS_PSM_32)) return -1;
+        for (int off = 0; off < (int)sizeof rows;) {
+            int n = write(fd, rows + off, sizeof rows - off);
+            if (n <= 0) return -1;
+            off += n;
+        }
+    }
+    return 0;
+}
+#endif

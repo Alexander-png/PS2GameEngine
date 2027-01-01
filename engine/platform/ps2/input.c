@@ -9,7 +9,7 @@
 #include "ge/input.h"
 
 static char padbuf[256] __attribute__((aligned(64)));
-static int ready;
+static int port_open;
 
 int ge_input_init(void)
 {
@@ -18,9 +18,12 @@ int ge_input_init(void)
     SifLoadModule("rom0:PADMAN", 0, NULL);
     if (padInit(0) < 0) return -1;
     if (!padPortOpen(0, 0, padbuf)) return -2;
+    /* A dev session can start without a pad. Keep polling the open port
+       after the startup timeout so a later connection works. */
+    port_open = 1;
     for (int i = 0; i < 200; i++) {              /* wait until the pad reports a stable state */
         int st = padGetState(0, 0);
-        if (st == PAD_STATE_STABLE || st == PAD_STATE_FINDCTP1) { ready = 1; return 0; }
+        if (st == PAD_STATE_STABLE || st == PAD_STATE_FINDCTP1) return 0;
         usleep(10000);
     }
     return -3;
@@ -29,7 +32,7 @@ int ge_input_init(void)
 unsigned ge_input_poll(void)
 {
     struct padButtonStatus b;
-    if (!ready || padGetState(0, 0) != PAD_STATE_STABLE || !padRead(0, 0, &b)) return 0;
+    if (!port_open || padGetState(0, 0) != PAD_STATE_STABLE || !padRead(0, 0, &b)) return 0;
     unsigned p = 0xFFFF ^ b.btns, r = 0;
     if (p & PAD_CROSS) r |= GE_BTN_CROSS;     if (p & PAD_CIRCLE) r |= GE_BTN_CIRCLE;
     if (p & PAD_SQUARE) r |= GE_BTN_SQUARE;   if (p & PAD_TRIANGLE) r |= GE_BTN_TRIANGLE;
@@ -42,8 +45,8 @@ unsigned ge_input_poll(void)
 
 void ge_input_shutdown(void)
 {
-    if (!ready) return;
-    ready = 0;
+    if (!port_open) return;
+    port_open = 0;
     padPortClose(0, 0);
     padEnd();
 }

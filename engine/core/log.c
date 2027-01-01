@@ -37,6 +37,10 @@ void ge_log(const char *fmt, ...)
     va_end(ap);
     if (n > (int)sizeof line - 2) n = sizeof line - 2;
     line[n++] = '\n';
+#ifdef GM_DEVLINK
+    extern void devlink_log(const char *, int);
+    devlink_log(line, n);
+#endif
 #ifdef GE_LOG_STDOUT          /* emulator runs: the EE console ends up in PCSX2's emulog.txt */
     fwrite(line, 1, n, stdout); fflush(stdout);
 #endif

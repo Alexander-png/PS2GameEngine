@@ -8,9 +8,24 @@ EE_OBJS = main.o room.o io.o gfx.o log.o input.o gml_core.o gml_inst.o gml_lib.o
           gml_audio.o gm_sounds.o audio.o freesd_irx.o engsnd_x_irx.o englog.o englog_irx.o
 EE_LIBS = -lfileXio -lpad -ldraw -lgraph -ldma -lpacket -ldebug -lcdvd -lpatches -lm -lc -lkernel
 EE_CFLAGS += -O2 -G0 -DGM_REAL_FLOAT -fsingle-precision-constant -I$(ENG)/include -I$(GEN) $(EXTRA)
+# Separate objects prevent an incremental build from leaking host I/O into BOOT.ELF.
+ifeq ($(DEVLINK),1)
+EE_BIN = gmrun-dev.elf
+all: DEV.ELF
+DEV.ELF: $(EE_BIN)
+	$(EE_STRIP) -o $@ $<
+EE_OBJS := $(filter-out main.o gfx.o log.o,$(EE_OBJS)) dev-main.o dev-gfx.o dev-log.o devlink.o
+dev-main.o: main.c englog.h devlink.h
+dev-gfx.o: $(ENG)/platform/ps2/gfx.c devlink.h
+dev-log.o: $(ENG)/core/log.c devlink.h
+devlink.o: devlink.c devlink.h
+dev-main.o dev-gfx.o dev-log.o devlink.o:
+	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -DHDD_BOOT -DGM_DEVLINK -c $< -o $@
+endif
+.DEFAULT_GOAL := all
 all: $(EE_BIN)
 clean:
-	rm -f $(EE_BIN) $(EE_OBJS) fileXio_irx.c ps2hdd_irx.c ps2fs_irx.c freesd_irx.c
+	rm -f $(EE_BIN) $(EE_OBJS) DEV.ELF gmrun-dev.elf dev-main.o dev-gfx.o dev-log.o devlink.o fileXio_irx.c ps2hdd_irx.c ps2fs_irx.c freesd_irx.c
 %.o: $(ENG)/core/%.c
 	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -c $< -o $@
 %.o: $(ENG)/platform/ps2/%.c

@@ -1,0 +1,6 @@
+libsd_IMPORTS_start
+I_sceSdInit
+I_sceSdSetParam
+I_sceSdGetParam
+I_sceSdSetSwitch
+libsd_IMPORTS_end

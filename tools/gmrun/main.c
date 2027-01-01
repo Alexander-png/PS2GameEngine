@@ -9,6 +9,9 @@
 #include "ge/io.h"
 #include "ge/log.h"
 #include "englog.h"
+#ifdef GM_DEVLINK
+#include "devlink.h"
+#endif
 #include "ge/input.h"
 #include "ge/room.h"
 #include "gml/gml_rt.h"
@@ -155,6 +158,9 @@ int main(int argc, char **argv)
 #else
     int io_r = ge_io_init(NULL, NULL);
 #endif
+#ifdef GM_DEVLINK
+    if (io_r == 0 && !strcmp(ge_io_source(), "hdd")) devlink_start();
+#endif
     ge_log_init("gmrun", ENGLOG_CAPACITY);
     ge_log("storage init result %d, source %s", io_r, ge_io_source());
     int pad_r = ge_input_init();
@@ -206,6 +212,12 @@ int main(int argc, char **argv)
         pad_prev = pad_now;
         pad_now = ge_input_poll();
         if ((pad_now & (GE_BTN_SELECT | GE_BTN_START)) == (GE_BTN_SELECT | GE_BTN_START)) break;
+#ifdef GM_DEVLINK
+        /* Only the physical controller can quit. Do not fast-forward after a capture. */
+        pad_now = devlink_poll((unsigned)gm_frame, gm_room_cur < 0 ? "-" : gm_rooms[gm_room_cur].name, pad_now);
+        unsigned after_poll = ge_time_ms();
+        if (after_poll - now > step_ms) next = after_poll + step_ms;
+#endif
         unsigned c0 = cyc();
         gm_step();
         unsigned c1 = cyc();
@@ -255,6 +267,9 @@ int main(int argc, char **argv)
     log_room_summary("final", cur_room, &room, ge_time_ms() - room_t0, rm_u);
     ge_log("exit: %u frames in last window, %u slow frames in total", frames, slow);
     int drained = englog_finish();
+#ifdef GM_DEVLINK
+    devlink_finish();
+#endif
     ge_input_shutdown();
     if (drained == 0) ge_io_shutdown(); /* Never unmount under a pending append. */
     return 0;
