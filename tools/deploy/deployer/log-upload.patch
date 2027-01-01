@@ -1,0 +1,78 @@
+diff --git a/src/main.c b/src/main.c
+index 7c73d89..de8fa50 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -769,0 +770,69 @@ static void smb_logout(void)
++/* ---- log upload: .txt files from the HDD log folder to smb:/logs/, then renamed to .sent ---- */
++#define MAX_LOGS 64
++static int ends_with(const char *s, const char *suffix)
++{
++    size_t a = strlen(s), b = strlen(suffix);
++    return a >= b && strcmp(s + a - b, suffix) == 0;
++}
++
++static int upload_one(const char *name)
++{
++    char local[MAX_PATH], remote[MAX_PATH], sent[MAX_PATH];
++    int src, dst, n, result = 0;
++    u32 total = 0;
++
++    snprintf(local, sizeof(local), "%s/%s", LOG_DIR, name);
++    snprintf(remote, sizeof(remote), "%s/%s", UPLOAD_DIR, name);
++    snprintf(sent, sizeof(sent), "%s.sent", local);
++
++    src = open(local, O_RDONLY);
++    if (src < 0) return -errno;
++    dst = open(remote, O_WRONLY | O_CREAT | O_TRUNC, 0666);
++    if (dst < 0) {
++        result = -errno;
++        scr_printf("open SMB for write failed: %s errno=%d\n", remote, errno);
++        close(src);
++        return result;
++    }
++    while ((n = read(src, g_buffer, BUFFER_SIZE)) > 0) {
++        if (write_all(dst, g_buffer, n) != n) { result = -1; break; }
++        total += (u32)n;
++    }
++    if (n < 0) result = -errno;
++    if (close(dst) < 0 && result == 0) result = -1;
++    close(src);
++    if (result < 0) return result;
++    if (fileXioRename(local, sent) < 0) scr_printf("rename to .sent failed (will upload again): %s\n", name);
++    scr_printf("uploaded %s (%u bytes)\n", name, (unsigned int)total);
++    return 0;
++}
++
++static void upload_logs(void)
++{
++    static char names[MAX_LOGS][64];
++    iox_dirent_t ent;
++    int dir, count = 0, ok = 0, i;
++
++    dir = fileXioDopen(LOG_DIR);
++    if (dir < 0) {
++        scr_printf("[LOGS] no log folder, nothing to upload\n");
++        return;
++    }
++    while (count < MAX_LOGS && fileXioDread(dir, &ent) > 0) {
++        if (FIO_S_ISDIR(ent.stat.mode)) continue;
++        if (!ends_with(ent.name, ".txt") || strlen(ent.name) >= sizeof(names[0])) continue;
++        strcpy(names[count++], ent.name);
++    }
++    fileXioDclose(dir);
++
++    scr_printf("[LOGS] %d log file(s) to upload\n", count);
++    for (i = 0; i < count; i++) {
++        if (upload_one(names[i]) == 0) ok++;
++        else scr_printf("[LOGS] upload failed: %s\n", names[i]);
++    }
++    if (count) {
++        scr_printf("[LOGS] uploaded %d of %d\n", ok, count);
++        DelayThread(2 * 1000 * 1000);
++    }
++}
++
+@@ -826,0 +896,3 @@ int main(void)
++    scr_clear();
++    upload_logs();
++
