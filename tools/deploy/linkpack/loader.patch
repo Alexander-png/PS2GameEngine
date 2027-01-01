@@ -1,0 +1,278 @@
+diff --git a/ee/Makefile b/ee/Makefile
+index 2eb1e7e..48d8763 100644
+--- a/ee/Makefile
++++ b/ee/Makefile
+@@ -6 +6 @@ EE_INCS += -I../include
+-EE_LIBS += -lpatches -ldebug
++EE_LIBS += -lpatches -ldebug -lpad
+diff --git a/ee/browser.h b/ee/browser.h
+new file mode 100644
+index 0000000..be116ac
+--- /dev/null
++++ b/ee/browser.h
+@@ -0,0 +1,21 @@
++#ifndef LINK_BROWSER_H
++#define LINK_BROWSER_H
++
++#include <libpad.h>
++
++// Require a released chord after boot or reconnect. Count valid fields only.
++static int browserHold(int valid, unsigned buttons)
++{
++    static int armed, held;
++    const unsigned chord = PAD_L1 | PAD_R1 | PAD_START | PAD_SELECT;
++    if (!valid) {
++        armed = held = 0;
++    } else if ((buttons & chord) != chord) {
++        armed = 1;
++        held = 0;
++    } else if (armed && ++held == 60) {
++        return 1;
++    }
++    return 0;
++}
++#endif
+diff --git a/ee/cmdHandler.c b/ee/cmdHandler.c
+index 08f9b19..99dc844 100644
+--- a/ee/cmdHandler.c
++++ b/ee/cmdHandler.c
+@@ -26,0 +27 @@
++#include "browser.h"
+@@ -48,0 +50,8 @@ static int cmdThreadID = 0;
++static int mainThreadID;
++static volatile int exitRequested;
++
++void waitForLoaderExit(void)
++{
++    while (!exitRequested)
++        SleepThread();
++}
+@@ -60,0 +70,66 @@ int excepscrdump = 1;
++////////////////////////////////////////////////////////////////////////
++// Keep RPC and pad operations in the command thread. The interrupt only
++// requests a sample, and must never cause the last network command to replay.
++static volatile int commandPending, samplePending;
++static unsigned char padBuffer[256] __attribute__((aligned(64)));
++static int padHandler = -1;
++
++static int padVblank(int cause)
++{
++    (void)cause;
++    if (!samplePending) {
++        samplePending = 1;
++        iWakeupThread(cmdThreadID);
++    }
++    ExitHandler();
++    return 0;
++}
++
++static int openBrowserPad(void)
++{
++    if (SifLoadModule("rom0:SIO2MAN", 0, NULL) < 0 ||
++        SifLoadModule("rom0:PADMAN", 0, NULL) < 0 || padInit(0) < 0)
++        return 0;
++    if (padPortOpen(0, 0, padBuffer) > 0) {
++        padHandler = AddIntcHandler(INTC_VBLANK_S, padVblank, 0);
++        if (padHandler >= 0) {
++            EnableIntc(INTC_VBLANK_S);
++            return 1;
++        }
++        padPortClose(0, 0);
++    }
++    return 0;
++}
++
++static void closeBrowserPad(void)
++{
++    if (padHandler < 0)
++        return;
++    DisableIntc(INTC_VBLANK_S);
++    RemoveIntcHandler(INTC_VBLANK_S, padHandler);
++    padHandler = -1;
++    samplePending = 0;
++    // The launched ELF reuses ROM PADMAN without rebooting the IOP.
++    padPortClose(0, 0);
++}
++
++static void pollBrowserPad(void)
++{
++    struct padButtonStatus pad;
++    int valid = padGetState(0, 0) == PAD_STATE_STABLE && padRead(0, 0, &pad) >= 4;
++    if (!browserHold(valid, valid ? (0xffff ^ pad.btns) : 0))
++        return;
++
++    scr_clearline(22);
++    scr_setXY(22, 22);
++    scr_printf("Exiting PS2Link...");
++    closeBrowserPad();
++    if (sif0HandlerId >= 0)
++        RemoveDmacHandler(DMAC_SIF0, sif0HandlerId);
++
++    // Let main return through the SDK startup code with the IOP still live.
++    exitRequested = 1;
++    WakeupThread(mainThreadID);
++    ExitDeleteThread();
++}
++
+@@ -167,0 +243 @@ pkoExecEE(pko_pkt_execee_req *cmd)
++    closeBrowserPad();
+@@ -689,0 +766 @@ static int pkoCmdIntrHandler(int channel)
++        commandPending = 1;
+@@ -715,0 +793,8 @@ static int cmdThread(void *arg)
++        if (!commandPending) {
++            if (samplePending) {
++                samplePending = 0;
++                pollBrowserPad();
++            }
++            continue;
++        }
++        commandPending = 0;
+@@ -778,0 +864 @@ int initCmdRpc(void)
++    mainThreadID = GetThreadId();
+@@ -800,0 +887,5 @@ int initCmdRpc(void)
++    scr_setXY(14, 22);
++    scr_printf("%s", openBrowserPad() ? "PS2 Browser: hold L1 + R1 + START + SELECT (1s)"
++                                      : "Controller shortcut unavailable");
++    scr_setXY(0, 26);
++
+@@ -820,0 +912 @@ void pkoReset(void)
++    closeBrowserPad();
+diff --git a/ee/cmdHandler.h b/ee/cmdHandler.h
+index c860132..ab4b8ea 100644
+--- a/ee/cmdHandler.h
++++ b/ee/cmdHandler.h
+@@ -13,0 +14 @@ int initCmdRpc(void);
++void waitForLoaderExit(void);
+diff --git a/ee/ps2link.c b/ee/ps2link.c
+index d566140..d6e1c2c 100644
+--- a/ee/ps2link.c
++++ b/ee/ps2link.c
+@@ -44,0 +45,7 @@ int if_conf_len __attribute__((section(".data"))) = 0;
++static void statusLine(const char *text)
++{
++    scr_clearline(17);
++    scr_setXY(24, 17);
++    scr_printf("%s", text);
++}
++
+@@ -47,2 +54,3 @@ static void printIpConfig(void)
+-    int i;
+-    int t;
++    scr_setXY(24, 13);
++    scr_printf("Console IP  %s", if_conf);
++}
+@@ -50,4 +58,7 @@ static void printIpConfig(void)
+-    scr_printf("Net config: ");
+-    for (t = 0, i = 0; t < 3; t++) {
+-        scr_printf("%s  ", &if_conf[i]);
+-        i += strlen(&if_conf[i]) + 1;
++static int moduleFailed;
++static void moduleResult(const char *name, int id, int result)
++{
++    if (!moduleFailed && (id < 0 || result == 1)) {
++        moduleFailed = 1;
++        scr_setXY(24, 20);
++        scr_printf("%s failed (%d, %d)", name, id, result);
+@@ -55 +65,0 @@ static void printIpConfig(void)
+-    scr_printf("\n");
+@@ -119 +129 @@ static void getIpConfig(void)
+-    scr_printf("Saving IP config...\n");
++    statusLine("Saving IP config");
+@@ -155,24 +165,33 @@ static void loadModules(void)
+-    dbgscr_printf("Exec poweroff module. (%x,%d) ", (unsigned int)poweroff_irx, size_poweroff_irx);
+-    SifExecModuleBuffer(poweroff_irx, size_poweroff_irx, 0, NULL, &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
+-    dbgscr_printf("Exec ps2dev9 module. (%x,%d) ", (unsigned int)ps2dev9_irx, size_ps2dev9_irx);
+-    SifExecModuleBuffer(ps2dev9_irx, size_ps2dev9_irx, 0, NULL, &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
+-    dbgscr_printf("Exec netman module. (%x,%d) ", (unsigned int)netman_irx, size_netman_irx);
+-    SifExecModuleBuffer(netman_irx, size_netman_irx, 0, NULL, &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
+-    dbgscr_printf("Exec smap module. (%x,%d) ", (unsigned int)smap_irx, size_smap_irx);
+-    SifExecModuleBuffer(smap_irx, size_smap_irx, 0, NULL, &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
+-    dbgscr_printf("Exec ps2ip module. (%x,%d) ", (unsigned int)ps2ip_nm_irx, size_ps2ip_nm_irx);
+-    SifExecModuleBuffer(ps2ip_nm_irx, size_ps2ip_nm_irx, if_conf_len, &if_conf[0], &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
+-    dbgscr_printf("Exec udptty module. (%x,%d) ", (unsigned int)udptty_irx, size_udptty_irx);
+-    SifExecModuleBuffer(&udptty_irx, size_udptty_irx, 0, NULL, &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
+-    dbgscr_printf("Exec ioptrap module. (%x,%d) ", (unsigned int)ioptrap_irx, size_ioptrap_irx);
+-    SifExecModuleBuffer(ioptrap_irx, size_ioptrap_irx, 0, NULL, &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
+-    dbgscr_printf("Exec ps2link module. (%x,%d) ", (unsigned int)ps2link_irx, size_ps2link_irx);
+-    SifExecModuleBuffer(ps2link_irx, size_ps2link_irx, 0, NULL, &ret);
+-    dbgscr_printf("[%d] returned\n", ret);
++    int id;
++    statusLine("Loading poweroff");
++    ret = 0;
++    id = SifExecModuleBuffer(poweroff_irx, size_poweroff_irx, 0, NULL, &ret);
++    moduleResult("poweroff", id, ret);
++    statusLine("Loading DEV9");
++    ret = 0;
++    id = SifExecModuleBuffer(ps2dev9_irx, size_ps2dev9_irx, 0, NULL, &ret);
++    moduleResult("DEV9", id, ret);
++    statusLine("Loading netman");
++    ret = 0;
++    id = SifExecModuleBuffer(netman_irx, size_netman_irx, 0, NULL, &ret);
++    moduleResult("netman", id, ret);
++    statusLine("Loading SMAP");
++    ret = 0;
++    id = SifExecModuleBuffer(smap_irx, size_smap_irx, 0, NULL, &ret);
++    moduleResult("SMAP", id, ret);
++    statusLine("Loading ps2ip");
++    ret = 0;
++    id = SifExecModuleBuffer(ps2ip_nm_irx, size_ps2ip_nm_irx, if_conf_len, &if_conf[0], &ret);
++    moduleResult("ps2ip", id, ret);
++    statusLine("Loading udptty");
++    ret = 0;
++    id = SifExecModuleBuffer(&udptty_irx, size_udptty_irx, 0, NULL, &ret);
++    moduleResult("udptty", id, ret);
++    statusLine("Loading ioptrap");
++    ret = 0;
++    id = SifExecModuleBuffer(ioptrap_irx, size_ioptrap_irx, 0, NULL, &ret);
++    moduleResult("ioptrap", id, ret);
++    statusLine("Loading PS2Link");
++    ret = 0;
++    id = SifExecModuleBuffer(ps2link_irx, size_ps2link_irx, 0, NULL, &ret);
++    moduleResult("PS2Link", id, ret);
+@@ -184,4 +203,3 @@ static void printWelcomeInfo()
+-    scr_printf("\n\n\n\n");
+-    scr_printf("Welcome to ps2link %s\n", APP_VERSION);
+-    scr_printf("ps2link loaded at 0x%08X-0x%08X, size: 0x%08X\n", (unsigned int)&__start, (unsigned int)&_end, (unsigned int)&_end - (unsigned int)&__start);
+-    scr_printf("Initializing...\n");
++    scr_setXY(24, 10);
++    scr_printf("PS2Link 108 - diagnostics");
++    statusLine("Starting");
+@@ -219,0 +238,3 @@ int main(int argc, char *argv[])
++    scr_setCursor(0);
++    scr_setbgcolor(0x802000);
++    scr_clear();
+@@ -223 +244 @@ int main(int argc, char *argv[])
+-        scr_printf("Initial boot, will load config then reset\n");
++        statusLine("Reading IPCONFIG.DAT");
+@@ -228,0 +250,2 @@ int main(int argc, char *argv[])
++    printIpConfig();
++    statusLine("Restarting IOP");
+@@ -237,2 +260 @@ int main(int argc, char *argv[])
+-    scr_printf("Using cached config\n");
+-    printIpConfig();
++    statusLine("Initializing command RPC");
+@@ -242 +264,2 @@ int main(int argc, char *argv[])
+-    scr_printf("Ready with %i memory bytes\n", GetMemorySize());
++    statusLine(moduleFailed ? "Check module error below" : "Ready - startup complete");
++    scr_setXY(0, 26);
+@@ -244 +267 @@ int main(int argc, char *argv[])
+-    ExitDeleteThread();
++    waitForLoaderExit();
+diff --git a/iop/net_fio.c b/iop/net_fio.c
+index d14cd46..c07e404 100644
+--- a/iop/net_fio.c
++++ b/iop/net_fio.c
+@@ -747,0 +748,6 @@ int pko_file_serv(void *argv)
++        /* Diagnostic handshake: ask the host for a read-only marker. */
++        {
++            int marker = pko_open_file("LINK108.OK", 1);
++            if (marker >= 0)
++                pko_close_file(marker);
++        }
