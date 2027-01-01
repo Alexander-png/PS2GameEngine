@@ -24,6 +24,99 @@ Tip: the serial shell tool times out around 60 s, so run the deploy detached as 
 
 For PCSX2 disc tests, gmrun, vidtest and mpegtest use disc I/O when launched from `cdrom0:`, even in HDD builds.
 
+## Remote HDD iteration with PS2Link
+
+First deploy matching assets to the HDD with PS2Deployer. Launch the packed
+`LINKPACK.ELF` on the console. These scripts require its `LINK108.OK` open/close
+handshake. A stock loader without that extension will fail the preflight check.
+With the shortcut shown on the ready screen, hold **L1 + R1 + Start + Select**
+on controller 1 for about a second to return to the PS2 Browser. Release the
+buttons first if they were held at startup or when reconnecting the pad.
+The shortcut is inactive during gameplay. Use `stop_ps2link.sh` to return to
+the loader first.
+
+Close any separate `ps2client listen` session first. The scripts use the project's
+pinned SDK, Bash, Python 3, make and an installed `ps2client`.
+
+```sh
+./tools/deploy/run_ps2link.sh                 # /srv/ps2engine/BOOT.ELF
+./tools/deploy/stop_ps2link.sh                # stop, silence both cores, return to loader
+./tools/deploy/run_ps2link.sh path/to/BOOT.ELF
+```
+
+Both commands accept `--host ADDRESS` and otherwise use `PS2HOSTNAME` or the first
+field of `/srv/ps2engine/IPCONFIG.DAT`. The scripts source `sdk/env.sh` themselves.
+Run one command at a time. Launch resets the current program, sends `iomanX.irx`
+and `ps2atad.irx`, then sends the HDD build. It checks for file reads in a
+temporary directory (use a filesystem with atime or relatime) and exits after
+the transfer. Confirm gameplay on the TV. No background client is required.
+Use PS2Deployer again when the game pack changes or to collect logs.
+
+Remote stop is a forced reset. Avoid it during saves and use the in-game quit
+sequence first if you need to flush logs. Stop builds the audio helper before
+resetting the game, runs it, checks the SPU2 reply, then resets again to release
+the helper. Failure to confirm mute or reconnect returns a nonzero exit code.
+A hung loader may require manually restarting LINKPACK on the PS2.
+
+### Build LINKPACK
+
+Use a local [PS2Link checkout](https://github.com/ps2dev/ps2link) with tags and a full PS2DEV installation
+including the network modules and ps2-packer. The standalone loader uses the upstream PS2Link license.
+The build script checks out revision `22c08eb` in a temporary clone, applies the loader patch,
+tests the shortcut and checks the exit path in the linker map. It leaves the source checkout untouched.
+
+```sh
+tools/deploy/linkpack/build.sh /path/to/ps2link /srv/ps2engine/IPCONFIG.DAT scratch/linkpack
+install -m 755 scratch/linkpack/LINKPACK.ELF /srv/ps2engine/LINKPACK.ELF
+python3 tools/deploy/mkmanifest.py /srv/ps2engine
+```
+
+Use a local `IPCONFIG.DAT` containing the console address, netmask and gateway separated by spaces.
+The loader embeds these values as a fallback if it cannot read the file at startup. Keep the file and
+resulting binaries private. Retain the matching `LINKRAW.ELF` and `ps2link.map` for diagnosing exceptions.
+Sync with PS2Deployer and start the packed ELF on the console.
+
+### Live development interface
+
+Use this on a trusted LAN with LINKPACK running and matching game assets already installed on the HDD.
+The normal launcher exits after transfer. Development mode keeps one `ps2client` connected and streams
+logs to the launch terminal. The game also keeps its normal HDD logging.
+
+From the project root, build a stripped development runner with the matching generated game directory.
+If switching games, clean the previous generated objects first as described in the build instructions.
+
+```sh
+. sdk/env.sh
+make -C tools/gmrun DEVLINK=1 GEN="$PWD/converter/out/gen_undertale"
+./tools/deploy/run_ps2link.sh --dev tools/gmrun/DEV.ELF
+```
+
+With no path, `--dev` uses `/srv/ps2engine/DEV.ELF`. The ordinary command still uses `BOOT.ELF`.
+Launch the development ELF through this script so the host files are available. Wait for the game logs,
+then use a second terminal in the same project checkout.
+
+```sh
+python3 tools/deploy/devlink.py status
+python3 tools/deploy/devlink.py press select --frames 2
+python3 tools/deploy/devlink.py press right cross --frames 30
+python3 tools/deploy/devlink.py release
+python3 tools/deploy/devlink.py shot scratch/screen.png
+python3 tools/deploy/devlink.py detach
+```
+
+- `status` reports frame, room, remote and physical button masks, remaining hold time in game steps and dropped live log lines.
+- `press` replaces the remote state for 1–300 steps (default 3). Buttons are cross, circle, square, triangle, start, select,
+  up, down, left, right, l1 and r1. The physical controller still works. Only physical SELECT+START quits.
+  Commands are checked every third step. Acknowledgement means accepted, so allow a few steps before capturing the result.
+- `shot` reads the last completed 640×480 GS framebuffer in eight-row strips. The game pauses during transfer.
+  The host checks the byte count and saves a PNG (default `scratch/ps2link/frame.png`). Use the normal runner for timing comparisons.
+- `detach` releases remote input, ends the host connection and leaves gameplay running. Wait for the launcher to exit
+  before using `./tools/deploy/stop_ps2link.sh`. Use physical SELECT+START before a reset when pending HDD logs matter.
+  The latest streamed session is saved to `scratch/ps2link/last.log`. A timeout means the result is unknown.
+  If the console hangs, interrupt the host client before running the stop script.
+
+Run the offline tests with `python3 -m unittest discover -s tools/deploy -p 'test_*.py'`.
+
 ## Two-video playback with sound
 
 Build with `. sdk/env.sh && make -C tools/vidtest`. Strip `tools/vidtest/vidtest.elf` to `VIDTEST.ELF`

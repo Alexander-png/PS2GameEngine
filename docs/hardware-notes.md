@@ -4,6 +4,40 @@ The current test console is a PS2 FAT **SCPH-39008**. The previously tested **SC
 Verify changes on the console because PCSX2 and real hardware can behave differently.
 More detail is in `.serena/memories/`.
 
+## PS2Link HDD launch and audio stop
+
+For the [PS2Link workflow](deploy.md#remote-hdd-iteration-with-ps2link), use the packed loader.
+On this console the raw low-memory loader gave a black screen. Sending just `ps2atad`
+before the HDD runner produced `pack open failed`. Preloading `iomanX` then `ps2atad`
+allowed the same executable to start with the assets on the HDD.
+
+A PS2Link reset can leave the last audio buffer looping. After reset, run a separate
+EE helper that loads FreeSD and calls `sceSdInit(0)` via an IOP module. Key off all
+voices, clear master volume and MMIX on both cores, and read the registers back.
+The helper returns `0x5001` on success. A second reset releases the helper and its
+driver before another launch. The host checks a fresh `AUDIO.TXT` and the final
+loader handshake. A successful transfer alone does not establish that the game
+initialized or that the speakers went quiet.
+
+The development runner uses a persistent `host:` connection. In r096 a remote SELECT press showed the FPS overlay
+and CROSS advanced from `room_introstory` to `room_introimage`. A 640×480 readback paused play for roughly a second.
+The SDK screenshot helper takes GS block units (framebuffer word address shifted right by six). Read the front buffer
+after the swap and keep the width equal to the framebuffer stride. The 8-row buffer uses 20 KiB of EE memory.
+Pad initialization timed out in this session. The input driver now continues checking an open port after a timeout.
+Late pad connection was checked with a host stub and still needs a physical test.
+
+On the SCPH-39008, LINKPACK CRC32 `DB95137C` returned to the Browser using the idle pad shortcut.
+Keep the main thread asleep until the command thread releases the pad and wakes it. Returning zero
+from `main` lets the runtime exit normally. The SDK's `ExecOSD` wrapper tried to write through an
+uninitialized argument pointer because PS2Link disables TLB setup. The direct syscall after an IOP
+reset left a black screen.
+
+In r097 the physical pad initialized successfully. All 13 development commands were acknowledged,
+including timed input, release, two framebuffer captures and detach. No live log lines were dropped.
+The first stop reported no read of `AUDIO.ELF`. Retrying the stop confirmed both cores muted.
+A subsequent production ELF transfer and stop also completed with a successful loader handshake.
+Only the development session provided visual confirmation of game startup.
+
 ## Graphics (GS)
 
 - **UV registers are 14 bits (12.4 fixed point).** A source coordinate of texel 1024 (16384) wraps to 0. A sprite whose

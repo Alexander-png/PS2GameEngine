@@ -7,12 +7,24 @@
 - Converter: textures, sprites, tilesets, rooms (GMS1 and GMS2 parsers), audio, bytecode to C for GMS1 bytecode; reproducible pack.
 - Host harness with a software renderer for headless room checks and screenshots.
 - Profiling hooks, log upload loop, SMB deployment. gmrun streams diagnostics through the embedded englog IOP service. Console run r086 recorded 17 completed background writes with zero errors or overflows. The tester confirmed the periodic pauses are gone.
+- [PS2Link HDD launch and stop](deploy.md#remote-hdd-iteration-with-ps2link) with driver preloading, SPU2 mute readback and loader reconnection.
+- [Live PS2Link development](deploy.md#live-development-interface) via a separate `DEV.ELF`. On the SCPH-39008, runs r096 and r097 streamed logs, accepted controller commands, captured the overlay and title, and detached successfully. The idle loader shortcut returned to the Browser.
 
 ## Hardware milestones
 
 - [ ] Reach and defeat Omega Flowey on PS2 without softlocks, crashes or errors. Continue from the Hotland cooking show entrance reached in r091.
 - [ ] Complete the Neutral ending.
 - [ ] Complete the True Pacifist ending.
+
+## PS2Link follow-ups
+
+Continue the hardware walkthrough with the production runner. These improvements can wait.
+
+- [ ] Report exceptions over the network and resolve EPC and RA against the matching ELF and linker map.
+- [ ] Investigate intermittent missing transfer requests and retry only when safe to avoid running a command twice.
+- [ ] Test connecting a physical pad after startup times out.
+- [ ] Report loader version and capabilities during the handshake.
+- [ ] Explore framebuffer capture outside development builds and remote exit to the Browser.
 
 ## Hotland investigation
 
