@@ -38,6 +38,242 @@ The first stop reported no read of `AUDIO.ELF`. Retrying the stop confirmed both
 A subsequent production ELF transfer and stop also completed with a successful loader handshake.
 Only the development session provided visual confirmation of game startup.
 
+## Omega Flowey victory and Neutral ending (r116)
+
+The tester defeated Omega Flowey and completed the Neutral ending on the
+normal HDD build. The battle room ran for 7,048 frames in 232.875 seconds
+at 30.3 FPS, with 378 instances at peak. The first scripted restart led
+to `room_flowey_endchoice`, followed by `room_castle_exit` and
+`room_undertale_end`. The ending ran for 7,915 frames in 261.076 seconds
+at 30.3 FPS. The second scripted restart returned to the intro and menu.
+
+All four writes to `undertale.ini` and both writes to `file9` returned
+success. The runner logged 31 slow frames across the run and exited
+cleanly. The asynchronous logger completed 56 writes with no errors or
+overflows. The log ends on leaving the menu. Loading the post-ending
+save after a fresh boot remains unverified.
+
+## Omega Flowey R1 results (r111)
+
+r110 used normal saves. r111 confirmed the phase 6 replay with RAM-only
+saves. The help cutscene was active from 66.621 to 87.201 seconds. There
+was a 160 ms frame at entry, followed by normal throughput. The opening
+barrage also sustained 30 FPS. Times below use complete profiler windows.
+
+| Segment | Log seconds | FPS | Peak instances | Step ms | Draw ms incl. wait | Frame-end wait ms |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Group healing | 68.2–83.3 | 30.3 | 32 | 0.61 | 21.09 | 6.49 |
+| Opening barrage | 88.3–133.6 | 30.3 | 253 | 2.64 | 19.41 | 4.20 |
+| Later barrage | 138.6–194.0 | 24.3 | 501 | 7.10 | 33.73 | 15.95 |
+
+The intervening window averaged 27.0 FPS. In the later barrage the average
+work before frame end reached 24.9 ms, above one 20 ms refresh. The wait
+includes vblank. The roughly 41 ms cadence is consistent with missing a refresh.
+Outside-room checks averaged 1.89 ms, collision events 0.87 ms and eye-shot
+Step dispatch 1.33 ms. The two side stalks cost 7.65 ms per frame in Draw,
+close to their 7.40 ms baseline during the opening barrage.
+
+At peak, 412 of 501 instances were `obj_eyeshot_a`. The game can hide and
+retain offscreen shots in memory mode for later restoration. The r112 investigation sampled
+active, visible, saved and dormant counts at each window end.
+The checkpoint-only r109 run ended too early to exclude a similar late drop.
+
+## Rotating healing pickups
+
+The green egg in the group heal rotates around its top-left origin at 2×
+scale. Ignoring image_angle kept the pickup region to the right and below
+the origin even at 180 degrees. The global rotation change in r114
+broke ordinary attacks on hardware. That run stopped before healing.
+In a fixed-seed R1 host replay with damage enabled, the fourth hit moved
+from frame 597 to 490 and HP reached zero at frame 788 instead of 1001.
+
+The runner opts only the group pickup object `obj_6heal`
+into rotated Collision events. Room boundaries, queries and other
+projectiles retain r113 behavior. The first 1,050 frames with damage
+enabled matched r113's HP, invulnerability, instance and draw traces.
+All six group pickups healed at 24 test angles each. The old egg position
+missed at 180 degrees. A separate 7,400-frame run with damage suppressed
+passed the healing phase.
+
+Hardware r115 confirmed ordinary attacks recovered. The green pickups
+looked aligned to the tester, with further checks deferred. R1 used RAM
+saves. The run continued for 112 seconds after healing and averaged
+30.3 FPS over 5,883 battle frames. The logger reported no errors or
+overflows. Normal BOOT and DEV builds keep the pickup rule and eye-shot
+optimization, skip the replay menu and use persistent HDD saves. Only
+explicit FLOWEY_PROFILE=1 builds offer replay selection.
+
+## Retained eye shots
+
+The runner opts into sleeping hidden, inactive, unsaved
+`obj_eyeshot_a` instances moving out of the room in memory mode. Both
+snapshot and restore discard these shots. They stay addressable in creation
+order. Their position and animation freeze, and they skip Step, Outside and
+collision dispatch as a source. Script writes and explicit event handlers
+wake them. Shots with a snapshot keep running so restoration still works.
+
+In a fixed-seed, 7,400-frame float host replay with damage suppressed,
+the texture draw trace, projectile counts and visible shot transforms
+matched the baseline. Up to 276 shots slept. Median host Step time over
+frames 4500–5499 dropped from 87.5 to 31 µs. The separate
+`tools/gmltest/test_retained.c` exercises both snapshot paths and cleanup.
+On hardware r112 confirmed R1 and 106 seconds after healing. Complete
+windows averaged 30.3 FPS during healing, 30.2 in the first 45 seconds
+of the barrage and 28.4 from 137.4 to 192.8 seconds of log time. In that
+late interval Step averaged 2.77 ms, Outside 0.23 ms and collision dispatch
+0.37 ms. Attack mixes differed from r111. At 187.7 seconds all 186 eye
+shots were dormant. The last 25 seconds averaged 26.4 FPS with 23.1 ms
+of work before frame-end wait. The two side stalks took 7.6 ms and the
+three pipe objects 3.9 ms together per frame. Profile those Draw handlers
+next. The `eyes now` samples can differ from the window peak.
+
+## Side stalk and pipe rendering
+
+In r112 the side stalks cost 7.59 ms per frame over the last 25 seconds.
+Each animation frame uses 83,088 bytes including its palette, above the
+64 KiB stream cache cutoff. The runner now reserves up to 5 MiB of extra
+EE RAM for large assets listed by the current room. In room_floweyx this
+is 5,220,224 bytes for 63 assets. Frames load on first use and the buffer
+is released with the room. When the set exceeds the budget or allocation
+fails, large assets continue streaming. GS uploads still occur.
+
+The pipe scripts and rotated sprites reuse sine and cosine results keyed
+by exact float bits. In a 7,400-frame R1 host replay with damage suppressed,
+draw transforms and texture order matched the baseline. Replaying 19,773
+simulated GS uploads through the pack loader reduced reads from 8,181 to
+1,003, including 7,238 to 62 for the stalks. Palette and pixel bytes matched.
+Hardware r113 confirmed the 63-frame cache and R1 replay. Healing ended
+at 86.383 s. The next 21 full windows averaged 30.2 FPS. The last 11
+windows (137.382–192.681 s) averaged 30.15 FPS versus 28.42 in r112.
+Side stalks fell from 7.60 to 1.23 ms per frame. Pipes averaged 2.25 ms
+in the seven late windows with all three handlers in the top six, down
+from 3.91 ms across r112's late windows. Attack mixes differed and peak
+instances fell from 406 to 306.
+
+Only the 182.621–187.661 s window dipped below 30 FPS (28.6). It included
+3,898 GS uploads, 3,662 RAM hits and 3.37 ms per frame in obj_f_handgun
+Draw. The next window recovered to 30.3 FPS. Across the run 27 frames
+exceeded 1.5 steps versus 142 in r112. Logging drained without errors.
+
+## Omega Flowey replay profiling (r109)
+
+Resuming at the final checkpoint gave 30.3 FPS over 1,549 battle frames with
+148 instances at peak. This run skipped the group healing sequence. Compare
+against r108, which entered the finale during uninterrupted play. Investigate
+instance lifetimes across phases before attributing the difference to rendering.
+
+For the profiling builds only, press one button during the five-second startup
+screen. **R1** starts the battle segment leading to the yellow SOUL. Call for
+help, watch the group heal and continue for at least 90 seconds into the barrage.
+**L1** starts the full battle from the first attack sequence, bypassing the
+post-Asgore story. Both use a temporary checkpoint. Game writes remain in RAM
+across scripted restarts and disappear when the runner exits. Logs still go to
+the HDD. Waiting five seconds loads the actual checkpoint with normal saving.
+Quit with SELECT+START and sync logs with PS2Deployer.
+
+Build from the project root after sourcing the SDK, with GEN pointing to the
+generated Undertale 1.0u3 sources. These targets have distinct main and runtime
+objects. Strip the named outputs before staging as BOOT.ELF and DEV.ELF.
+
+```bash
+make -C tools/gmrun GEN="$GEN" EXTRA=-DHDD_BOOT FLOWEY_PROFILE=1
+make -C tools/gmrun GEN="$GEN" EXTRA=-DHDD_BOOT FLOWEY_PROFILE=1 DEVLINK=1
+mips64r5900el-ps2-elf-strip -o "$stage/BOOT.ELF" tools/gmrun/flowey.elf
+mips64r5900el-ps2-elf-strip -o "$stage/DEV.ELF" tools/gmrun/flowey-dev.elf
+```
+
+The temporary soul and eye-shot counters used for r111–r115 have been removed.
+Five-second windows report the busiest Step and Draw objects, population at
+peak, collision and outside checks, depth sorting, GS wait and texture traffic.
+Step counts include Begin, normal and End Step dispatch. Scope timings overlap
+the event totals. The last partial interval is dumped on exit. Host tests verified
+both replay entries, timeout, and RAM save isolation across a scripted restart.
+See r111 above for PS2 profiling results.
+
+## Omega Flowey finale (r108)
+
+The tester reached the final phase and confirmed the TV colors match the original.
+The battle averaged 29.6 FPS over 11,340 frames. The log records a normal exit
+with 77 completed log writes, zero errors and zero overflows.
+
+The two largest upload bursts match the finger attack pattern from the host trace.
+The log has no attack labels. At 26.22–36.22 s the two windows averaged 30.3 FPS
+with 2,574 RAM hits out of 3,001 uploads. At 121.50–131.54 s they averaged
+29.5 FPS with 2,267 hits out of 2,664. The busiest five seconds of each burst
+had a combined 91.3% hit rate. Individual stalls still occurred, including a
+100 ms frame at 34.82 s. Across all 76 logged windows the cache served 11,961
+of 23,957 uploads. These counts measure avoided pack reads, not bytes.
+
+The six windows from 357.075 to 387.175 s averaged 24.6 FPS with only 1,275
+uploads and 509 RAM hits. Profile Step, Draw, GS wait and instance counts in
+this phase before changing cache size. The room peak of 717 instances has no
+timestamp in this log. See r111–r113 above for the follow-up measurements.
+
+## Omega Flowey finger attack (r107)
+
+The room averaged 28.7 FPS over 3,332 frames after the eviction change, up
+from 20.9 FPS in the shorter r106 run. The two runs covered different phases.
+The tester reported a drop during the finger attack after the first SOUL.
+The slow-frame log limit had already been reached by then.
+
+An isolated host replay with damage suppressed showed eight different hand
+animation frames drawn together. Replaying the simulated GS uploads for frames
+3073–3330 through the pack loader reduced reads from 4,488 to 368. All palette
+and pixel bytes matched direct reads. The runner now reserves a fixed 2 MiB
+EE cache for assets up to 64 KiB, falling back to direct reads on allocation
+failure. GS uploads still occur. Five-second windows with at least 100 uploads
+log FPS and RAM hits. See r108 above for hardware results.
+
+The TV uses the current rescue index. In the host replay it showed cyan during
+the knives and help prompt, then orange during healing as soon as the checkpoint
+advanced, before the glove phase. No color remapping was applied.
+
+## Omega Flowey (r106)
+
+A fresh launch from the r105 save reached Flowey’s intro and battle. The player
+reported no graphical artifacts. In `room_floweyx`, 1,169 frames ran at 20.9 FPS.
+Step averaged 0.75 ms and Draw averaged 44.81 ms including 10.97 ms waiting for
+the GS and vblank. The runner uploaded 198,292 KiB across 16,768 uploads and
+evicted 16,796 textures. Each upload requires a synchronous pack read.
+
+The room holds handles for 110 assets, including a long animation. Evicting
+unreferenced textures first kept stale animation frames resident while repeatedly
+discarding dynamic sprites. The GS cache now prioritizes the last frame drawn,
+using handle ownership only to break ties. Captures remain pinned.
+
+Replaying 1,169 frames of a host draw trace with the PS2 page allocator and
+room references reduced simulated uploads from 15,583 to 1,310 and pixel traffic
+from 196,565 to 78,444 KiB. This isolates eviction policy and does not measure
+console FPS. See r107 above for the hardware comparison.
+
+## Asgore intro (r104)
+
+The player reported missing sprites during the swing and a softlock after the
+SPARE button shattered. The battle room still ran at 30.4 FPS and exited normally.
+The renderer now honors scripted `background_color` changes on the next frame and
+clears the override on room exit. This makes the black silhouettes visible on white.
+
+A host replay with single precision and rounding toward zero reproduced the stall.
+Adding 0.05 per tick missed the music cue at 5.5 and the battle transition at 7
+with the old 1e-5 tolerance. The float runtime now uses 3e-5. The double runtime
+keeps 1e-5. The same replay showed the silhouettes, shattered the button at frame
+868 and created the combat boss at frame 1029. The player beat Asgore in r105.
+
+## Post-Asgore restart (r105)
+
+After Asgore was spared, r105 wrote `file8` and `undertale.ini` successfully.
+The white room called `game_end` and kept drawing at 30.3 FPS because the builtin
+only logged the request. Both `game_end` and `game_restart` now start a new
+game session from room zero at the next step. This applies to every converted
+game. SELECT+START still exits the runner. Storage, the RAM save mirror, logging
+and PS2 services remain active across a scripted restart.
+
+Run `tools/gmltest/test_restart.sh <gmltest> <GAME.GMP>` with the Undertale
+graphics harness. It uses a temporary save directory. The host reached
+`room_f_intro` after the cutscene restart and after a fresh launch with the
+generated checkpoint. A console launch from r105 tests checkpoint loading.
+Verifying the in-process restart on hardware requires another scripted exit.
+
 ## Muffet chase (r099)
 
 The battle ran for 4,415 frames at 30.3 FPS. The player reported invisible hazards

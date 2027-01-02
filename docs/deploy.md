@@ -148,6 +148,6 @@ the share and rebuild it when these change. Rebuild LINKPACK if the console IP c
 - Look for `englog: async` at startup. The exit summary counts completed chunks, errors and overflows before the final flush. If the second 8 KiB buffer fills during a write, later lines can be dropped and the chunk is marked truncated. A reset can lose outstanding data.
 - If the service fails to load or bind, `exit-only logging` indicates that the runner keeps only one 8 KiB buffer and saves it at normal exit. Disc boots do not load the HDD logger.
 - Room summaries include FPS, step, draw and GS wait times. The first 40 slow frames are logged separately.
-- For detailed five-second timing and `draw-prof` entries, build with `EXTRA_FLAGS="-DGM_PROFILE"` through the deploy script. Profiling also buffers its output until exit.
+- For detailed five-second timing and `draw-prof` entries, build with `EXTRA_FLAGS="-DGM_PROFILE"` through the deploy script. The HDD logger drains these windows in the background. Normal builds boot directly from the saved checkpoint. The [optional battle replay](hardware-notes.md#omega-flowey-replay-profiling-r109) uses separate binaries.
 - `unsupported ...` / `unimplemented ...`: a GML function the runtime lacks.
 - SELECT toggles an on-screen overlay (needs `-DOVERLAY_ON` at build time to start enabled).

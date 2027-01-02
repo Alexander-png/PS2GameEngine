@@ -6,7 +6,8 @@ on the console through a small runtime that implements the GameMaker object/room
 
 Test targets: UNDERTALE 1.0u3, Undertale Yellow, DELTARUNE. They are the test suite, not special cases: game-specific
 behaviour never goes into `engine/`. The engine has been tested on two PS2 FAT models, SCPH-39004 and SCPH-39008.
-See [docs/status.md](docs/status.md) for current gameplay progress.
+UNDERTALE has reached the [Neutral ending on PS2](docs/hardware-notes.md#omega-flowey-victory-and-neutral-ending-r116).
+The [hardware checklist](docs/status.md#hardware-milestones) tracks the True Pacifist walkthrough.
 
 **This repository contains no game data.** You must own the games and unpack them yourself; nothing extracted from
 them (textures, audio, packs, generated C) is committed. See [docs/converter.md](docs/converter.md).

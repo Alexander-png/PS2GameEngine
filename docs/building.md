@@ -45,9 +45,9 @@ overdraw and redraw with a pivot, edge clipping, slot reuse and full-screen inpu
 
 ## Profiling
 
-`gm_prof_*` (in `engine/core/gml_inst.c`) times draw events per object plus a few hot builtins. Enable it with
+`gm_prof_*` (in `engine/core/gml_inst.c`) times Step and Draw events by object, collision processing, outside checks and depth sorting. Enable it with
 `make -C tools/gmrun -W main.c GEN=../../converter/out/gen_undertale EXTRA="-DHDD_BOOT -DGM_PROFILE"`.
-Use `-W main.c` again when switching back to the default flags. Detailed profiling records five-second windows in RAM.
+Use `-W main.c` again when switching back to the default flags. The runtime uses a separate profiling object. The HDD logger sends five-second summaries to the IOP asynchronously.
 The gmrun Makefile builds and embeds `iop/englog.irx` automatically. Press SELECT+START to flush pending logs on exit. The SELECT overlay and room summaries work in both builds.
 
 ## Other test programs

@@ -2,7 +2,7 @@
 
 ## Works (verified on real hardware unless noted)
 
-- Undertale v1.0u3 (Russian): playable through the Ruins, Snowdin, Waterfall, Hotland and the CORE to the room before Asgore’s throne room (Mad Dummy, Undyne and Muffet fights verified); sound and music; saves; room backgrounds (script driven
+- Undertale v1.0u3 (Russian): playable through the Ruins, Snowdin, Waterfall, Hotland and the CORE, including the Asgore fight and spare sequence (r105), Omega Flowey victory and the [Neutral ending](hardware-notes.md#omega-flowey-victory-and-neutral-ending-r116) (r116); sound and music; saves; room backgrounds (script driven
   `background_*`; Snowdin Town background verified on the host only).
 - Converter: textures, sprites, tilesets, rooms (GMS1 and GMS2 parsers), audio, bytecode to C for GMS1 bytecode; reproducible pack.
 - Host harness with a software renderer for headless room checks and screenshots.
@@ -12,9 +12,9 @@
 
 ## Hardware milestones
 
-- [ ] Reach and defeat Omega Flowey on PS2 without softlocks, crashes or errors. Continue from the save in `room_castle_finalshoehorn` (r103), just before Asgore’s throne room.
-- [ ] Complete the Neutral ending.
-- [ ] Complete the True Pacifist ending.
+- [x] Defeat Omega Flowey on PS2. The tester confirmed victory in [r116](hardware-notes.md#omega-flowey-victory-and-neutral-ending-r116). The battle averaged 30.3 FPS with no reported softlock, crash or runtime error.
+- [x] Complete the Neutral ending. The game returned to the main menu after the ending in r116.
+- [ ] Load the post-Neutral save after a fresh boot and continue to the True Pacifist ending.
 
 ## Reproducing the hardware workflow
 
@@ -58,6 +58,8 @@ Continue the hardware walkthrough with the production runner. These improvements
 - [ ] Profile entry to the laboratory (160 ms) separately from gameplay inside it.
 
 ## Backlog
+
+- [ ] Investigate [rotating healing pickups](hardware-notes.md#rotating-healing-pickups) after the walkthrough. Check all six shapes at different angles, especially the green egg. Compare contact at the visible edges and just outside on both sides. The r115 hardware impression was positive but inconclusive.
 
 - Undyne pre-battle cutscene (room_water_undynefinal): zoom (view_wview/hview) and tilt (`view_angle`, whole-screen rotation in `ge_gfx_draw_xf`/`ge_gfx_flat`) run on hardware and the view is centred on the trigger object; still to compare with the original frame by frame (flash/fade colours, tilt angles, huge rotated fader quads are not clipped in the rotated path).
 - Screen-capture sprites (`sprite_create_from_surface`) now retain the requested dimensions and origin. Four slots share texture VRAM. [Muffet chase](hardware-notes.md#muffet-chase-r099) verified on the host and confirmed fixed on PS2 in r100.
