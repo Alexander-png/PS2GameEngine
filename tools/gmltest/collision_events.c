@@ -11,8 +11,13 @@ const gm_objdef gm_objs[] = {
     {.parent=SOURCE, .nevents=1, .events=&event},
     {.parent=-1}, {.parent=TARGET}, {.parent=-1}
 };
-const int gm_nobjs = 5, gm_nsprites = 1;
-const gm_spritedef gm_sprites[] = {{.w=1, .h=1}};
+const int gm_nobjs = 5, gm_nsprites = 3;
+static const unsigned char pixels[] = {0x80, 0x00};
+const gm_spritedef gm_sprites[] = {
+    {.w=1, .h=1},
+    {.w=33, .h=24, .left=3, .right=29, .top=1, .bottom=22},
+    {.w=2, .h=2, .right=1, .bottom=1, .mask=pixels}
+};
 unsigned inst_epoch = 1;
 static gm_inst pool[64], *slots[64], *grown[64], **list;
 static int count, checks, hits, order[128], scenario;
@@ -55,8 +60,49 @@ static void setup(int mode, int n, int sources)
     }
 }
 
+static void rotated_collisions(void)
+{
+    setup(0, 2, 1);
+    gm_inst *a = slots[0], *b = slots[1];
+    a->mask = 1;
+    a->x = a->y = 100;
+    a->image_xscale = a->image_yscale = 2;
+    a->image_angle = 180;
+    gm_real_t l, t, r, bottom;
+    assert(gm_inst_bbox(a, &l, &t, &r, &bottom));
+    assert(l == 106 && r == 159 && t == 102 && bottom == 145);
+    b->x = 133; b->y = 124;
+    assert(gm_collision_events() == 1);
+    gm_set_rotated_collision_source(SOURCE); /* No inheritance. */
+    assert(gm_collision_events() == 1);
+    gm_set_rotated_collision_source(CHILD);
+    assert(gm_collision_events() == 0);
+    /* Room boundaries and queries retain the original mask. */
+    assert(gm_collide_rect(NULL, 133, 124, 133, 124, CHILD, 0) == a);
+    b->x = 67; b->y = 76;
+    assert(gm_collision_events() == 1);
+
+    /* Rotate a separate precise mask and mirror it around the pivot. */
+    a->mask = 2;
+    a->image_angle = 90;
+    b->x = 101; b->y = 99;
+    assert(gm_collision_events() == 1);
+    b->x = 103;
+    assert(gm_collision_events() == 0);
+    a->image_xscale = -2;
+    b->x = b->y = 101;
+    assert(gm_collision_events() == 1);
+    a->image_angle = -45;
+    b->x = 98; b->y = 100;
+    assert(gm_collision_events() == 1);
+    b->x = 95;
+    assert(gm_collision_events() == 0);
+    gm_set_rotated_collision_source(-1);
+}
+
 int main(void)
 {
+    rotated_collisions();
     setup(0, 14, 2);
     assert(gm_collision_events() == 24);
     for (int k = 0; k < 24; k++) assert(order[k] == 2 + k % 12);

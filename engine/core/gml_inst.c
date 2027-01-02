@@ -191,11 +191,11 @@ gm_val gm_get(gm_inst *i, int vid)
 void gm_set(gm_inst *i, int vid, gm_val v)
 {
     if (!i) return;
+    i->dormant = 0;
     if (i != gm_global_inst && bikind[vid] && bikind[vid] != K_ALARM && bikind[vid] != K_ID && bikind[vid] != K_OBJ) { bi_set(i, bikind[vid], bioff[vid], v); return; }
     if (isglob[vid]) i = gm_global_inst;
     gm_vtab_set(&i->vars, vid, v);
 }
-gm_inst **gm_inst_list(int *n);
 void gm_set_obj(int obj, int vid, gm_val v)
 {
     int n; gm_inst **L = gm_inst_list(&n);
@@ -220,6 +220,7 @@ void gm_seta(gm_inst *i, int vid, gm_val index, gm_val v)
 {
     int idx = gm_to_int(index);
     if (!i) return;
+    i->dormant = 0;
     if (isglob[vid]) i = gm_global_inst;
     if (vid == vid_alarm && i != gm_global_inst) { if (idx >= 0 && idx < GM_MAX_ALARMS) i->alarm[idx] = gm_to_int(v); return; }
     gm_val *s = vtab_slot(&i->vars, vid);
@@ -322,6 +323,7 @@ gm_fn gm_find_event_fn(int obj, int type, int sub, int *found_obj)
 }
 static void call_event(gm_inst *i, gm_fn fn, int fobj, int type, int sub, gm_inst *other)
 {
+    i->dormant = 0;
     evctx_t save = cur_ev;
     cur_ev.type = type; cur_ev.sub = sub; cur_ev.obj = fobj;
     fn(i, other, 0, NULL);
@@ -526,7 +528,8 @@ static void run_all(int type, int sub)
     int n = ninst;                                                  /* instances created during the loop wait for the next frame */
     for (int k = 0; k < n; k++) {
         gm_inst *i = insts[k];
-        if (!i->dead) gm_run_event(i, type, sub);
+        if (i->dead || (i->dormant && type == EV_STEP)) continue;
+        gm_run_event(i, type, sub);
     }
 }
 
@@ -788,6 +791,37 @@ static void path_step(gm_inst *i)
 }
 
 /* Outside Room / Intersect Boundary events (after movement) */
+/* The runner owns the immutable rule for the lifetime of the game.
+ * Keep dormant instances in creation order for with, queries and user events. */
+static int sleep_obj = -1, sleep_count;
+static const gm_sleep_condition *sleep_conditions;
+
+void gm_sleep_outside(int obj, const gm_sleep_condition *conditions, int count)
+{
+    sleep_obj = -1;
+    if (obj < 0 || obj >= gm_nobjs || !conditions || count <= 0) return;
+    for (int k = 0; k < count; k++)
+        if (conditions[k].vid < 0 || conditions[k].vid >= gm_nvars) return;
+    sleep_conditions = conditions;
+    sleep_count = count;
+    sleep_obj = obj;
+}
+
+static int can_sleep(gm_inst *i, const gm_roomdef *rd)
+{
+    if (i->visible || i->persistent || i->path_on || i->gravity != 0 || i->friction > 0) return 0;
+    /* Check again after Outside, which can teleport or redirect the instance. */
+    gm_real_t l, t, r, b;
+    if (!gm_inst_bbox(i, &l, &t, &r, &b)) return 0;
+    if (!((r < 0 && i->hspeed < 0) || (l >= rd->w && i->hspeed > 0) ||
+          (b < 0 && i->vspeed < 0) || (t >= rd->h && i->vspeed > 0))) return 0;
+    for (int k = 0; k < sleep_count; k++) {
+        gm_val v = gm_get(i, sleep_conditions[k].vid);
+        if (v.t != GM_REAL || v.u.r != sleep_conditions[k].value) return 0;
+    }
+    return 1;
+}
+
 static void outside_events(void)
 {
     if (gm_room_cur < 0 || gm_room_cur >= gm_nrooms) return;
@@ -795,13 +829,16 @@ static void outside_events(void)
     int n = ninst;
     for (int k = 0; k < n; k++) {
         gm_inst *i = insts[k];
-        if (i->dead) continue;
+        if (i->dead || i->dormant) continue;
         int hout = gm_find_event_fn(i->obj, EV_OTHER, EVO_OUTSIDE, NULL) != NULL, hbnd = gm_find_event_fn(i->obj, EV_OTHER, EVO_BOUNDARY, NULL) != NULL;
         if (!hout && !hbnd) continue;
         gm_real_t l, t, r, b;
         if (!gm_inst_bbox(i, &l, &t, &r, &b)) { l = r = i->x; t = b = i->y; }
         if (hbnd && (l < 0 || t < 0 || r >= rd->w || b >= rd->h)) gm_run_event(i, EV_OTHER, EVO_BOUNDARY);
-        if (hout && !i->dead && (r < 0 || b < 0 || l >= rd->w || t >= rd->h)) gm_run_event(i, EV_OTHER, EVO_OUTSIDE);
+        if (hout && !i->dead && (r < 0 || b < 0 || l >= rd->w || t >= rd->h)) {
+            gm_run_event(i, EV_OTHER, EVO_OUTSIDE);
+            if (!i->dead && i->obj == sleep_obj) i->dormant = can_sleep(i, rd);
+        }
     }
 }
 
@@ -832,7 +869,7 @@ void gm_step(void)
     n = ninst;
     for (int k = 0; k < n; k++) {                                   /* movement */
         gm_inst *i = insts[k];
-        if (i->dead) continue;
+        if (i->dead || i->dormant) continue;
         if (i->friction != 0) {
             gm_real_t sp = speed_of(i);
             if (sp > 0) { gm_real_t ns = sp > i->friction ? sp - i->friction : 0; set_polar(i, ns, dir_of(i)); }

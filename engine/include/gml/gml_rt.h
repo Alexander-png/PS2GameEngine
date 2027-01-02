@@ -47,6 +47,7 @@ int  gm_inst_bbox(const gm_inst *i, gm_real_t *l, gm_real_t *t, gm_real_t *r, gm
 gm_inst *gm_collide_rect(gm_inst *self, gm_real_t l, gm_real_t t, gm_real_t r, gm_real_t b, int who, int notme);
 gm_inst *gm_place(gm_inst *self, gm_real_t x, gm_real_t y, int who);       /* first instance `self` would overlap at (x,y) */
 int  gm_collision_events(void);
+void gm_set_rotated_collision_source(int obj); /* -1 disables rotation */
 
 /* event types as stored in OBJT */
 enum { EV_CREATE = 0, EV_DESTROY = 1, EV_ALARM = 2, EV_STEP = 3, EV_COLLISION = 4, EV_KEYBOARD = 5, EV_MOUSE = 6, EV_OTHER = 7,
@@ -62,7 +63,7 @@ struct gm_arr { int n; gm_val *v; gm_arr **rows; int nrows; };
 #define GM_MAX_ALARMS 12
 struct gm_inst {
     int id, obj;                      /* instance id (>= 100000), object index */
-    uint8_t dead, visible, solid, persistent, created, anim_end;
+    uint8_t dead, visible, solid, persistent, created, anim_end, dormant;
     int sprite, mask, depth;
     gm_real_t x, y, xstart, ystart, xprev, yprev, hspeed, vspeed, direction, friction, gravity, gravity_dir;
     gm_real_t speed_set, sp_h, sp_v;   /* the speed last assigned and the hspeed/vspeed it produced: speed reads back exactly (and keeps its sign) until the components are touched */
@@ -73,6 +74,12 @@ struct gm_inst {
     int ev_obj;                       /* object whose event code is currently running (for event_inherited) */
     gm_vtab vars;
 };
+
+/* Opt in only for objects whose hidden, outbound state is disposable until
+ * a script writes to them or explicitly dispatches an event. No catch-up. */
+typedef struct { int vid; gm_real_t value; } gm_sleep_condition;
+void gm_sleep_outside(int obj, const gm_sleep_condition *conditions, int count);
+gm_inst **gm_inst_list(int *n);
 
 /* ---------------- values / strings ---------------- */
 gm_str *gm_str_new(const char *s, int len);              /* scratch (frame) string */

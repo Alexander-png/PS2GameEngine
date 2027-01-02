@@ -238,6 +238,7 @@ GMB(instance_change)
     int o = A_INT(0);
     if (o >= 0 && o < gm_nobjs) {
         { extern unsigned inst_epoch; inst_epoch++; } self->obj = o;
+        self->dormant = 0;
         if (A_INT(1)) gm_run_event(self, EV_CREATE, 0);
     }
     return GM_UNDEF_V;

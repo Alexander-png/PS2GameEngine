@@ -149,6 +149,23 @@ static void log_room_summary(const char *what, int r, const prof_t *p, unsigned 
            p->gs_sum / p->n, p->gs_max, p->inst_max, st[0] - u0[0], st[1] - u0[1], (st[2] - u0[2]) / 1024);
 }
 
+/* An inactive shot with no snapshot is destroyed by either save or
+ * restore. Saved shots must continue to run, even while invisible. */
+static int eye_obj = -1;
+static gm_sleep_condition eye_rule[3];
+
+static void flowey_setup(void)
+{
+    if (gm_find_object("obj_vsflowey_heart") < 0) return;
+    gm_set_rotated_collision_source(gm_find_object("obj_6heal"));
+    eye_obj = gm_find_object("obj_eyeshot_a");
+    eye_rule[0] = (gm_sleep_condition){gm_vid("active"), 0};
+    eye_rule[1] = (gm_sleep_condition){gm_vid("memorymode"), 1};
+    eye_rule[2] = (gm_sleep_condition){gm_vid("saved"), 0};
+    gm_sleep_outside(eye_obj, eye_rule, 3);
+}
+
+
 int main(int argc, char **argv)
 {
 #ifdef HDD_BOOT
@@ -176,6 +193,10 @@ int main(int argc, char **argv)
     gml_draw_init(p);
     gmrun_audio_init();
     gm_init();
+    flowey_setup();
+    ge_pack_set_room_cache_limit(p, 5u * 1024 * 1024);
+    if (ge_pack_enable_cache(p, 2u * 1024 * 1024) != 0)
+        ge_log("texture cache unavailable, streaming directly");
 #ifdef BOOT_SCRIPT      /* dev shortcut: run a game script (e.g. SCR_GAMESTART) so globals exist when starting in a gameplay room */
     for (int q = 0; q < gm_nscripts; q++) if (gm_scripts[q].fn && !strcmp(gm_scripts[q].name, BOOT_SCRIPT)) {
         int ot = gm_find_object("obj_time"); gm_inst *t = gm_obj1(ot); if (!t) t = gm_instance_create(0, 0, ot);

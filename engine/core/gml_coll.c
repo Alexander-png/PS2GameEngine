@@ -1,10 +1,28 @@
-/* gml_coll.c - sprite metrics and bounding-box collisions (precise masks come later). */
+/* gml_coll.c - transformed sprite bounds and precise collision masks. */
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
 #include "gml/gml_rt.h"
 
-gm_inst **gm_inst_list(int *n);
+#ifdef GM_REAL_FLOAT
+#include "ge/trig.h"
+#endif
+
+static void rotation(gm_real_t angle, gm_real_t *c, gm_real_t *s)
+{
+    /* Exact quarter turns keep inclusive pixel edges stable. */
+    if (angle == 90 || angle == -270) { *c = 0; *s = 1; return; }
+    if (angle == -90 || angle == 270) { *c = 0; *s = -1; return; }
+    if (angle == 180 || angle == -180) { *c = -1; *s = 0; return; }
+    gm_real_t radians = angle * 0.017453292519943295;
+#ifdef GM_REAL_FLOAT
+    *c = ge_cached_trig(radians, 1);
+    *s = ge_cached_trig(radians, 0);
+#else
+    *c = cos(radians);
+    *s = sin(radians);
+#endif
+}
 
 int gm_inst_bbox(const gm_inst *i, gm_real_t *l, gm_real_t *t, gm_real_t *r, gm_real_t *b)
 {
@@ -33,6 +51,60 @@ static int mask_hit(const gm_inst *m, gm_real_t l, gm_real_t t, gm_real_t r, gm_
             int px = (int)floor((x + 0.5 - m->x) / xs + d->ox), py = (int)floor((y + 0.5 - m->y) / ys + d->oy);
             if (px < 0 || px >= d->w || py < 0 || py >= d->h) continue;
             if ((d->mask[py * stride + (px >> 3)] >> (7 - (px & 7))) & 1) return 1;
+        }
+    return 0;
+}
+
+/* Only the configured object's own Collision events follow its sprite
+ * angle. Keep queries, room boundaries and other objects' masks unchanged. */
+static int rotated_source = -1;
+
+void gm_set_rotated_collision_source(int obj)
+{
+    rotated_source = obj >= 0 && obj < gm_nobjs ? obj : -1;
+}
+
+static int rotated_bounds(const gm_inst *i, gm_real_t *l, gm_real_t *t, gm_real_t *r, gm_real_t *b)
+{
+    int sprite = i->mask >= 0 ? i->mask : i->sprite;
+    if (sprite < 0 || sprite >= gm_nsprites) return 0;
+    const gm_spritedef *d = &gm_sprites[sprite];
+    /* Scale about the mask origin, then rotate in room coordinates
+     * (positive angles turn rightward vectors upward). Project both
+     * half axes onto X and Y to enclose all four transformed corners. */
+    gm_real_t c, s;
+    rotation(i->image_angle, &c, &s);
+    gm_real_t x = (d->left + d->right + 1 - 2 * d->ox) * i->image_xscale * 0.5;
+    gm_real_t y = (d->top + d->bottom + 1 - 2 * d->oy) * i->image_yscale * 0.5;
+    gm_real_t w = (d->right + 1 - d->left) * i->image_xscale * 0.5;
+    gm_real_t h = (d->bottom + 1 - d->top) * i->image_yscale * 0.5;
+    gm_real_t cx = i->x + x * c + y * s, cy = i->y - x * s + y * c;
+    gm_real_t dx = fabs(w * c) + fabs(h * s), dy = fabs(w * s) + fabs(h * c);
+    *l = cx - dx; *r = cx + dx - 1;
+    *t = cy - dy; *b = cy + dy - 1;
+    return 1;
+}
+
+/* The caller has already intersected the transformed bounds. Reject
+ * empty corners of the enclosing box, even for rectangular masks. */
+static int rotated_hit(const gm_inst *m, gm_real_t l, gm_real_t t, gm_real_t r, gm_real_t b)
+{
+    int sprite = m->mask >= 0 ? m->mask : m->sprite;
+    if (sprite < 0 || sprite >= gm_nsprites) return 0;
+    const gm_spritedef *d = &gm_sprites[sprite];
+    if (!m->image_xscale || !m->image_yscale) return 0;
+    gm_real_t c, sn;
+    rotation(m->image_angle, &c, &sn);
+    int stride = (d->w + 7) / 8;
+    for (int y = (int)floor(t); y <= (int)floor(b); y++)
+        for (int x = (int)floor(l); x <= (int)floor(r); x++) {
+            gm_real_t dx = x + 0.5 - m->x, dy = y + 0.5 - m->y;
+            int px = (int)floor((dx * c - dy * sn) / m->image_xscale + d->ox);
+            int py = (int)floor((dx * sn + dy * c) / m->image_yscale + d->oy);
+            if (px < d->left || px > d->right || py < d->top || py > d->bottom) continue;
+            if (!d->mask) return 1;
+            if (px < 0 || px >= d->w || py < 0 || py >= d->h) continue;
+            if (d->mask[py * stride + (px >> 3)] & (1 << (7 - (px & 7)))) return 1;
         }
     return 0;
 }
@@ -115,7 +187,11 @@ int gm_collision_events(void)
     for (int k = 0; k < n; k++) {
         gm_inst *i = L[k];
         gm_real_t l, t, r, b;
-        if (i->dead || !gm_inst_bbox(i, &l, &t, &r, &b)) continue;
+        if (i->dead || i->dormant) continue;
+        int rotate = i->obj == rotated_source && i->image_angle != 0;
+        if (rotate) {
+            if (!rotated_bounds(i, &l, &t, &r, &b)) continue;
+        } else if (!gm_inst_bbox(i, &l, &t, &r, &b)) continue;
         int done[64], ndone = 0;                              /* a collision event defined by a child overrides the parent's event for the same target */
         for (int obj = i->obj, g = 0; obj >= 0 && g < 32; obj = gm_objs[obj].parent, g++) {
             const gm_objdef *d = &gm_objs[obj];
@@ -148,7 +224,8 @@ int gm_collision_events(void)
                     if (o == i || o->dead || !gm_inst_bbox(o, &ol, &ot, &orr, &ob)) continue;
                     if (l <= orr && ol <= r && t <= ob && ot <= b) {
                         gm_real_t il = l > ol ? l : ol, it = t > ot ? t : ot, ir = r < orr ? r : orr, ib = b < ob ? b : ob;
-                        if (!mask_hit(i, il, it, ir, ib) || !mask_hit(o, il, it, ir, ib)) continue;
+                        if (rotate ? !rotated_hit(i, il, it, ir, ib) : !mask_hit(i, il, it, ir, ib)) continue;
+                        if (!mask_hit(o, il, it, ir, ib)) continue;
                         if (i->solid || o->solid) {            /* a collision involving a solid instance first puts both back where they were at the start of the step */
                             i->x = i->xprev; i->y = i->yprev; o->x = o->xprev; o->y = o->yprev;
                         }
