@@ -523,12 +523,27 @@ static void key_events(void)
     }
 }
 
+#ifdef GM_PROFILE
+static unsigned long long step_cycles[4096];
+static unsigned step_calls[4096], population[4096], peak_count;
+#endif
+
 static void run_all(int type, int sub)
 {
     int n = ninst;                                                  /* instances created during the loop wait for the next frame */
     for (int k = 0; k < n; k++) {
         gm_inst *i = insts[k];
         if (i->dead || (i->dormant && type == EV_STEP)) continue;
+#ifdef GM_PROFILE
+        if (type == EV_STEP && gm_prof_cyc && (unsigned)i->obj < 4096) {
+            int obj = i->obj;
+            unsigned start = gm_prof_cyc();
+            gm_run_event(i, type, sub);
+            step_cycles[obj] += (unsigned)(gm_prof_cyc() - start);
+            step_calls[obj]++;
+            continue;
+        }
+#endif
         gm_run_event(i, type, sub);
     }
 }
@@ -894,8 +909,20 @@ void gm_step(void)
         gm_inst *i = insts[k];
         if (i->anim_end) { i->anim_end = 0; if (!i->dead) gm_run_event(i, EV_OTHER, EVO_ANIM_END); }
     }
+#ifdef GM_PROFILE
+    unsigned start = gm_prof_cyc ? gm_prof_cyc() : 0;
+#endif
     outside_events();
+#ifdef GM_PROFILE
+    if (gm_prof_cyc) {
+        gm_prof_fn(4, gm_prof_cyc() - start);
+        start = gm_prof_cyc();
+    }
+#endif
     gm_collision_events();
+#ifdef GM_PROFILE
+    if (gm_prof_cyc) gm_prof_fn(5, gm_prof_cyc() - start);
+#endif
     run_all(EV_STEP, 2);                                            /* end step */
     camera_follow();
     sweep_dead();
@@ -907,7 +934,7 @@ void gm_step(void)
 /* optional per-object draw-event profiler (set by the platform main): cycles + calls per object, dumped by gm_prof_dump */
 unsigned (*gm_prof_cyc)(void);
 static unsigned long long fprof_c[8]; static unsigned fprof_n[8];
-static const char *const FPN[8] = {"fn:draw_circle", "fn:collision_circle", "fn:gm_obj1", "fn:ge_gfx_flat", "fn:slot4", "fn:slot5", "fn:slot6", "fn:slot7"};
+static const char *const FPN[8] = {"fn:draw_circle", "fn:collision_circle", "fn:gm_obj1", "fn:ge_gfx_flat", "fn:outside", "fn:collision_events", "fn:depth_sort", "fn:slot7"};
 void gm_prof_fn(int slot, unsigned cyc) { fprof_c[slot & 7] += cyc; fprof_n[slot & 7]++; }
 static unsigned long long prof_c[4096]; static unsigned prof_n[4096];
 void gm_prof_dump(void (*out)(const char *name, unsigned long long cyc, unsigned calls))
@@ -921,13 +948,54 @@ void gm_prof_dump(void (*out)(const char *name, unsigned long long cyc, unsigned
     for (int k = 0; k < 8; k++) if (fprof_n[k]) { out(FPN[k], fprof_c[k], fprof_n[k]); fprof_c[k] = 0; fprof_n[k] = 0; }
     memset(prof_c, 0, sizeof prof_c); memset(prof_n, 0, sizeof prof_n);
 }
+#ifdef GM_PROFILE
+/* Sample the population at the busiest frame, including invisible instances. */
+void gm_prof_step_dump(void (*out)(const char *, unsigned long long, unsigned),
+                       void (*count)(const char *, unsigned))
+{
+    for (int pass = 0; pass < 4; pass++) {
+        int slow = -1, many = -1;
+        for (int o = 0; o < gm_nobjs && o < 4096; o++) {
+            if (step_cycles[o] && (slow < 0 || step_cycles[o] > step_cycles[slow])) slow = o;
+            if (population[o] && (many < 0 || population[o] > population[many])) many = o;
+        }
+        if (slow >= 0) {
+            out(gm_objs[slow].name, step_cycles[slow], step_calls[slow]);
+            step_cycles[slow] = 0;
+        }
+        if (many >= 0) {
+            count(gm_objs[many].name, population[many]);
+            population[many] = 0;
+        }
+    }
+    memset(step_cycles, 0, sizeof step_cycles);
+    memset(step_calls, 0, sizeof step_calls);
+    memset(population, 0, sizeof population);
+    peak_count = 0;
+}
+#endif
+
 void gm_draw(void)
 {
     int n = ninst;
+#ifdef GM_PROFILE
+    if (gm_prof_cyc && (unsigned)n > peak_count) {
+        peak_count = n;
+        memset(population, 0, sizeof population);
+        for (int k = 0; k < n; k++)
+            if ((unsigned)insts[k]->obj < 4096) population[insts[k]->obj]++;
+    }
+#endif
     gm_inst **order = malloc((n ? n : 1) * sizeof *order);
     int m = 0;
     for (int k = 0; k < n; k++) if (!insts[k]->dead && insts[k]->visible) order[m++] = insts[k];
+#ifdef GM_PROFILE
+    unsigned sort_start = gm_prof_cyc ? gm_prof_cyc() : 0;
+#endif
     qsort(order, m, sizeof *order, cmp_depth);
+#ifdef GM_PROFILE
+    if (gm_prof_cyc) gm_prof_fn(6, gm_prof_cyc() - sort_start);
+#endif
     if (gm_hk.draw_begin) gm_hk.draw_begin();
     for (int k = 0; k < m; k++) {
         gm_inst *i = order[k];

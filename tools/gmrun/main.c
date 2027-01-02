@@ -55,6 +55,9 @@ static unsigned key_state(int vk)
 typedef struct { char *name; void *data; int len; } ramfile;
 static ramfile rf[64];
 static int nrf;
+#ifdef FLOWEY_PROFILE
+static int replay_only;
+#endif
 static ramfile *rf_find(const char *name) { for (int i = 0; i < nrf; i++) if (!strcmp(rf[i].name, name)) return &rf[i]; return NULL; }
 static void *fs_read(const char *name, int *len)
 {
@@ -89,6 +92,9 @@ static int fs_write(const char *name, const void *data, int len)
     r->len = len < 0 ? 0 : len;
     r->data = r->len ? malloc(r->len) : NULL;
     if (r->len) memcpy(r->data, data, r->len);
+#ifdef FLOWEY_PROFILE
+    if (replay_only) return 0;
+#endif
     char path[128];
     snprintf(path, sizeof path, "save/%s", name);
     /* PFS/fileXio on real hardware lost the unaligned tail of a file when reading it back (a save lost its last
@@ -112,7 +118,17 @@ static inline unsigned cyc(void) { unsigned c; __asm__ volatile("mfc0 %0, $9" : 
 #include <malloc.h>
 extern unsigned (*gm_prof_cyc)(void);
 extern void gm_prof_dump(void (*out)(const char *, unsigned long long, unsigned));
-static void prof_out(const char *name, unsigned long long c, unsigned n) { ge_log("  draw-prof %s: %llu us/5s over %u calls (%llu us per call)", name, c / CYC_US, n, n ? c / CYC_US / n : 0); }
+extern void gm_prof_step_dump(void (*out)(const char *, unsigned long long, unsigned),
+                              void (*count)(const char *, unsigned));
+static void prof_out(const char *name, unsigned long long c, unsigned n)
+{
+    ge_log("  %s %s %llu us/%u calls", !strncmp(name, "fn:", 3) ? "scope" : "draw-prof", name, c / CYC_US, n);
+}
+static void step_out(const char *name, unsigned long long c, unsigned n)
+{
+    ge_log("  step-prof %s %llu us/%u calls", name, c / CYC_US, n);
+}
+static void count_out(const char *name, unsigned n) { ge_log("  peak %s %u", name, n); }
 static int heap_used(void) { struct mallinfo mi = mallinfo(); return mi.uordblks; }
 #endif
 typedef struct { unsigned step, draw, gs; int inst; } frame_t;
@@ -165,6 +181,9 @@ static void flowey_setup(void)
     gm_sleep_outside(eye_obj, eye_rule, 3);
 }
 
+#ifdef FLOWEY_PROFILE
+#include "flowey_profile.h"
+#endif
 
 int main(int argc, char **argv)
 {
@@ -203,6 +222,9 @@ int main(int argc, char **argv)
         gm_scripts[q].fn(t, t, 0, NULL);
     }
 #endif
+#ifdef FLOWEY_PROFILE
+    flowey_select(p);
+#endif
     gm_goto_room(START_ROOM);
     ge_log("start: room %d, %d objects", START_ROOM, gm_nobjs);
     englog_start();
@@ -214,6 +236,7 @@ int main(int argc, char **argv)
     int cur_room = gm_room_cur;
     int ema_step = 0, ema_draw = 0, ema_gs = 0; float fps_now = 0;
     unsigned room_t0 = t_log;
+    unsigned cache_hits = 0, prev_up = 0;
     unsigned rm_u[4]; ge_gfx_stats(&rm_u[0], &rm_u[1], &rm_u[2], &rm_u[3]);
 #ifdef GM_PROFILE
     prof_t win = {0};
@@ -272,11 +295,19 @@ int main(int argc, char **argv)
         if (ge_time_ms() - t_log >= 5000) {
             unsigned el = ge_time_ms() - t_log;
             fps_now = frames * 1000.0f / el;
+            unsigned hits = ge_pack_cache_hits(p), tex[4];
+            ge_gfx_stats(&tex[0], &tex[1], &tex[2], &tex[3]);
+            if (tex[0] - prev_up >= 100)
+                ge_log("texture window: %.1f fps, %u uploads, %u RAM hits", fps_now,
+                       tex[0] - prev_up, hits - cache_hits);
+            prev_up = tex[0];
+            cache_hits = hits;
 #ifdef GM_PROFILE
-            ge_log("fps %.1f (%u frames, %u late, %u slow total) room %s inst %d heap %d | step avg %u max %u us | draw avg %u max %u us | gs wait avg %u max %u us",
-                   fps_now, win.n, late, slow, gm_room_cur >= 0 ? gm_rooms[gm_room_cur].name : "?", gm_instance_count(-1), heap_used(),
+            ge_log("fps %.1f (%u frames, %u late, %u slow total) room %s inst %d peak %u heap %d | step avg %u max %u us | draw avg %u max %u us | gs wait avg %u max %u us",
+                   fps_now, win.n, late, slow, gm_room_cur >= 0 ? gm_rooms[gm_room_cur].name : "?", f.inst, win.inst_max, heap_used(),
                    win.n ? win.step_sum / win.n : 0, win.step_max, win.n ? win.draw_sum / win.n : 0, win.draw_max, win.n ? win.gs_sum / win.n : 0, win.gs_max);
             gm_prof_dump(prof_out);
+            gm_prof_step_dump(step_out, count_out);
             unsigned st[4]; ge_gfx_stats(&st[0], &st[1], &st[2], &st[3]);
             ge_log("  textures: +%u uploads +%u evictions +%u KB +%u cache hits", st[0] - us_u[0], st[1] - us_u[1], (st[2] - us_u[2]) / 1024, st[3] - us_u[3]);
             memcpy(us_u, st, sizeof us_u);
@@ -285,6 +316,14 @@ int main(int argc, char **argv)
             frames = 0; late = 0; t_log = ge_time_ms();
         }
     }
+#ifdef GM_PROFILE
+    if (win.n) {
+        ge_log("profile tail: %u frames peak %u step %u draw %u gs %u us/frame",
+               win.n, win.inst_max, win.step_sum / win.n, win.draw_sum / win.n, win.gs_sum / win.n);
+        gm_prof_dump(prof_out);
+        gm_prof_step_dump(step_out, count_out);
+    }
+#endif
     log_room_summary("final", cur_room, &room, ge_time_ms() - room_t0, rm_u);
     ge_log("exit: %u frames in last window, %u slow frames in total", frames, slow);
     int drained = englog_finish();
