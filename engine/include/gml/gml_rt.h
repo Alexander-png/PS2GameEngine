@@ -124,6 +124,7 @@ typedef struct gm_hooks {                                /* platform / game serv
     int  (*fs_write)(const char *name, const void *data, int len);   /* 0 ok */
 } gm_hooks;
 extern gm_hooks gm_hk;
+void gm_request_restart(void);                           /* deferred until the next step */
 void gm_step(void);                                      /* one game frame: events, movement, destroy, room change */
 int  gm_camera(int *x, int *y);                          /* view 0 top-left in room coordinates (0 = no visible view) */
 void gm_draw(void);                                      /* draw events in depth order */

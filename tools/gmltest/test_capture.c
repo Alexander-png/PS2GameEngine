@@ -3,6 +3,9 @@
 #include <stdio.h>
 #include "gml/gml_rt.h"
 #include "ge/gfx.h"
+#include "ge/room.h"
+
+void gml_draw_init(ge_pack_t *p);
 
 GMB(sprite_create_from_surface);
 GMB(sprite_delete);
@@ -10,6 +13,26 @@ GMB(draw_sprite_ext);
 GMB(sprite_get_xoffset);
 GMB(sprite_get_yoffset);
 void ge_gfx_host_dump(const char *path);
+
+static void check_background(const char *path)
+{
+    int vid = gm_vid("background_color");
+    assert(vid >= 0);
+    gml_draw_init(NULL);
+    gm_inst actor = {0};
+    gm_set(&actor, vid, gm_real(0x123456));
+    gm_hk.draw_begin();
+    ge_gfx_frame_end();  /* No pack to release in this test. */
+    ge_gfx_host_dump(path);
+    FILE *f = fopen(path, "rb");
+    assert(f);
+    char line[64];
+    for (int i = 0; i < 3; i++) assert(fgets(line, sizeof line, f));
+    assert(fgetc(f) == 0x56 && fgetc(f) == 0x34 && fgetc(f) == 0x12);
+    fclose(f);
+    gm_hk.room_end(0);
+    assert(gm_get(gm_global_inst, vid).t == GM_UNDEF);
+}
 
 static void check_capture(const char *path, int x, int y, int w, int h, int ox, int oy)
 {
@@ -55,6 +78,7 @@ int main(int argc, char **argv)
     check_capture(argv[1], 444, 352, 240, 160, 40, 100);
     check_capture(argv[1], 0, 0, 640, 480, 320, 240);
     check_capture(argv[1], 10, 10, 40, 60, 0, 0);
-    puts("capture checks passed");
+    check_background(argv[1]);
+    puts("capture and background checks passed");
     return 0;
 }

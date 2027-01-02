@@ -105,3 +105,9 @@ void gm_audio_tick(void)
     }
     if (ge_audio && ge_audio->tick) ge_audio->tick();
 }
+
+void gm_audio_reset(void)
+{
+    gmb_audio_stop_all(NULL, NULL, 0, NULL);
+    aframe = 0;
+}

@@ -395,11 +395,15 @@ void gm_instance_destroy(gm_inst *i)
     gm_run_event(i, EV_DESTROY, 0);
     i->dead = 1;
 }
+static void free_vars(gm_inst *i)
+{
+    for (int k = 0; k < i->vars.cap; k++) if (i->vars.key[k]) gm_release(i->vars.val[k]);
+    free(i->vars.key); free(i->vars.val);
+}
 static void free_inst(gm_inst *i)
 {
     inst_epoch++;
-    for (int k = 0; k < i->vars.cap; k++) if (i->vars.key[k]) gm_release(i->vars.val[k]);
-    free(i->vars.key); free(i->vars.val);
+    free_vars(i);
     if (i->id >= 100000 && i->id - 100000 < cap_by_id) by_id[i->id - 100000] = NULL;
     free(i);
 }
@@ -802,8 +806,19 @@ static void outside_events(void)
 }
 
 extern void gm_audio_tick(void) __attribute__((weak));
+static int restart_pending;
+static void restart_game(void);
+
+void gm_request_restart(void)
+{
+    restart_pending = 1;
+}
+
 void gm_step(void)
 {
+    /* A request can originate inside a nested event or Draw. Wait for both
+     * dispatch stacks to unwind before releasing any instance. */
+    if (restart_pending) restart_game();
     for (int k = 0; k < ninst; k++) { insts[k]->xprev = insts[k]->x; insts[k]->yprev = insts[k]->y; }   /* xprevious = position at step start */
     run_all(EV_STEP, 1);                                            /* begin step */
     int n = ninst;
@@ -847,7 +862,7 @@ void gm_step(void)
     run_all(EV_STEP, 2);                                            /* end step */
     camera_follow();
     sweep_dead();
-    if (gm_room_next >= 0) room_change();
+    if (!restart_pending && gm_room_next >= 0) room_change();
     if (gm_audio_tick) gm_audio_tick();
     gm_frame++;
 }
@@ -893,6 +908,7 @@ void gm_draw(void)
 }
 
 /* ---------------- init ---------------- */
+static void init_globals(void);
 void gm_init(void)
 {
     int cap = 1;
@@ -916,6 +932,11 @@ void gm_init(void)
                                      "mouse_x", "mouse_y", "current_time", "keyboard_key", "keyboard_lastkey", "keyboard_string", "argument_relative",
                                      "room_persistent", "background_color", "background_visible", "background_index", "background_x", "background_y", "background_htiled", "background_vtiled", "background_foreground", "background_alpha", "background_hspeed", "background_vspeed", "background_blend", "background_stretch", "view_enabled", "view_xview", "view_yview", "view_wview", "view_hview", "view_xport", "view_yport", "view_wport", "view_hport", "view_visible", "view_object", "view_hborder", "view_vborder", "view_hspeed", "view_vspeed", "view_angle", "show_score", "show_lives", "show_health", "caption_score", "caption_lives", "caption_health"};
     for (size_t k = 0; k < sizeof GB / sizeof GB[0]; k++) { int v = gm_vid(GB[k]); if (v >= 0) isglob[v] = 1; }
+    init_globals();
+}
+
+static void init_globals(void)
+{
     memset(&global_store, 0, sizeof global_store);
     global_store.id = -5;
     static const struct { const char *n; double v; } G[] = {
@@ -930,4 +951,40 @@ void gm_init(void)
         for (int k = 0; k < gm_rooms[r].ninst; k++)
             if (gm_rooms[r].inst[k].id >= next_id) next_id = gm_rooms[r].inst[k].id + 1;
     gm_lib_init();
+}
+
+extern void gm_draw_reset(void) __attribute__((weak));
+extern void gm_audio_reset(void) __attribute__((weak));
+extern void gm_file_reset(void);
+
+static void restart_game(void)
+{
+    gm_logf("restart: room %d -> 0", gm_room_cur);
+    if (gm_room_cur >= 0) {
+        run_all(EV_OTHER, EVO_ROOM_END);
+        if (gm_hk.room_end) gm_hk.room_end(gm_room_cur);
+    }
+    if (game_started) run_all(EV_OTHER, EVO_GAME_END);
+    gm_file_reset();
+    if (gm_audio_reset) gm_audio_reset();
+    if (gm_draw_reset) gm_draw_reset();
+
+    for (int k = 0; k < ninst; k++) free_inst(insts[k]);
+    ninst = 0;
+    for (int r = 0; stash_i && r < gm_nrooms; r++) {
+        for (int k = 0; k < stash_n[r]; k++) free_inst(stash_i[r][k]);
+        free(stash_i[r]);
+        stash_i[r] = NULL;
+        stash_n[r] = 0;
+    }
+    free_vars(&global_store);
+    gm_frame_end();
+    memset(kclr, 0, sizeof kclr);
+    next_id = 100000;
+    game_started = view_any = restart_pending = 0;
+    gm_frame = 0;
+    gm_room_cur = -1;
+    gm_room_next = 0;
+    gm_room_speed = 30;
+    init_globals();
 }

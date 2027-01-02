@@ -289,3 +289,15 @@ GMB(ini_write_string)
     ini_put(gm_cstr(GM_ARG(0), t1, sizeof t1), gm_cstr(GM_ARG(1), t2, sizeof t2), gm_cstr(GM_ARG(2), t3, sizeof t3));
     return GM_UNDEF_V;
 }
+
+void gm_file_reset(void)
+{
+    for (int k = 1; k <= MAXF; k++) if (files[k].name) {
+        gm_val handle = gm_real(k);
+        gmb_file_text_close(NULL, NULL, 1, &handle);
+    }
+    gmb_ini_close(NULL, NULL, 0, NULL);
+    ini_clear();
+    ini_cache_ok = 0;
+    ini_name[0] = ini_cache_name[0] = 0;
+}

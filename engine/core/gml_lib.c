@@ -266,8 +266,8 @@ GMB(room_next) { (void)self; (void)other; return R(A_INT(0) + 1); }
 GMB(room_previous) { (void)self; (void)other; return R(A_INT(0) - 1); }
 GMB(room_restart) { (void)self; (void)other; (void)argc; (void)argv; gm_goto_room(gm_room_cur); return GM_UNDEF_V; }
 GMB(room_set_persistent) { (void)self; (void)other; (void)argc; (void)argv; return GM_UNDEF_V; }
-GMB(game_end) { (void)self; (void)other; (void)argc; (void)argv; gm_logf("game_end"); return GM_UNDEF_V; }
-GMB(game_restart) { (void)self; (void)other; (void)argc; (void)argv; gm_logf("game_restart"); return GM_UNDEF_V; }
+GMB(game_end) { (void)self; (void)other; (void)argc; (void)argv; gm_logf("game_end"); gm_request_restart(); return GM_UNDEF_V; }
+GMB(game_restart) { (void)self; (void)other; (void)argc; (void)argv; gm_logf("game_restart"); gm_request_restart(); return GM_UNDEF_V; }
 
 /* ---------------- input (via hook) ---------------- */
 static unsigned keys(int vk) { return gm_key_state(vk); }
@@ -431,5 +431,6 @@ GMB(place_free)
 
 void gm_lib_init(void)
 {
+    act_rel = 0;
     rng = 0x2545F491u;
 }

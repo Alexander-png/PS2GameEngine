@@ -53,6 +53,8 @@ static void h_room_start(int r)
 static void h_room_end(int r)
 {   /* the next room starts with every background slot off (its Create events, which run before room_start, may switch some on) */
     (void)r;
+    int color = gm_vid("background_color");
+    if (color >= 0) gm_set(gm_global_inst, color, GM_UNDEF_V);
     int vid = gm_vid("background_visible");
     if (vid >= 0) for (int k = 0; k < 8; k++) gm_seta(gm_global_inst, vid, gm_real(k), gm_real(0));
 }
@@ -67,7 +69,12 @@ static void h_draw_begin(void)
     }
     {   extern float gm_camera_angle(void); ge_gfx_set_tilt(gm_camera_angle()); }
     next_item = 0; dyn_done = 0;
-    ge_gfx_frame_begin(room ? ge_room_bg_color(room) : 0x80000000u);
+    /* Create events can override the room before h_room_start. Black is a valid override. */
+    int vid = gm_vid("background_color");
+    gm_val color = vid >= 0 ? gm_get(gm_global_inst, vid) : GM_UNDEF_V;
+    uint32_t bg = room ? ge_room_bg_color(room) : 0x80000000u;
+    if (color.t == GM_REAL) bg = 0x80000000u | ((uint32_t)gm_to_int(color) & 0xffffffu);
+    ge_gfx_frame_begin(bg);
 }
 static void h_draw_layers(int key)
 {
@@ -149,6 +156,15 @@ static void dyn_free(int k)
     ge_gfx_capture_free(dyn[k].t);
     gm_captures[k].nframes = 0;
 }
+void gm_draw_reset(void)
+{
+    for (int k = 0; k < GM_CAPTURE_COUNT; k++) dyn_free(k);
+    dyn_tick = 0;
+    dcolor = dfont = 0;
+    dalpha = 1;
+    halign = valign = 0;
+}
+
 GMB(sprite_create_from_surface)
 {
     (void)other; (void)self;

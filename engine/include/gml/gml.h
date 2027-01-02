@@ -69,8 +69,14 @@ gm_val gm_neg(gm_val a);
 gm_val gm_lnot(gm_val a);
 gm_val gm_bnot(gm_val a);
 gm_val gm_cmp_slow(int op, gm_val a, gm_val b);
-/* GameMaker compares reals with an epsilon (1e-5): a cutscene waiting for `image_index == 2` after ten additions of 0.2 depends on it. */
+/* Keep the standard tolerance for doubles. EE single-precision sums round toward
+ * zero, accumulating over 2e-5 of drift in 140 ticks of 0.05. Use an absolute
+ * bound so large instance IDs never acquire a proportional tolerance. */
+#ifdef GM_REAL_FLOAT
+#define GM_EPS ((gm_real_t)0.00003f)
+#else
 #define GM_EPS ((gm_real_t)0.00001)
+#endif
 static inline int gm_rcmp(gm_real_t x, gm_real_t y) { gm_real_t d = x - y; return d < -GM_EPS ? -1 : (d > GM_EPS ? 1 : 0); }
 #define GM_CMP_FAST(opc, c, a, b) (((a).t == GM_REAL && (b).t == GM_REAL) ? gm_real(gm_rcmp((a).u.r, (b).u.r) c 0) : gm_cmp_slow(opc, a, b))
 static inline gm_val gm_lt(gm_val a, gm_val b) { return GM_CMP_FAST(1, <, a, b); }
