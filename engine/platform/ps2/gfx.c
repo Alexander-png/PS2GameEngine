@@ -15,6 +15,7 @@
 #include <graph.h>
 #include <packet.h>
 #include "ge/gfx.h"
+#include "ge/trig.h"
 
 #define MAXTEX 512
 #define PKT_QW 16384
@@ -85,11 +86,14 @@ static void evict(int i)
 }
 static int evict_lru(void)
 {
-    int lru = -1;        /* victim: unreferenced (cached) textures first, then least recently drawn */
+    /* Rooms hold handles for entire animations, including frames no longer
+     * on screen. Prefer recent draws over handle ownership. A live handle
+     * can reload its pixels, but a screen capture cannot. */
+    int lru = -1;
     for (int i = 0; i < nt; i++) {
         if (!V[i].res || V[i].cap) continue;
-        if (lru < 0 || (V[i].refs > 0) < (V[lru].refs > 0) ||
-            ((V[i].refs > 0) == (V[lru].refs > 0) && (int)(V[i].last - V[lru].last) < 0)) lru = i;
+        if (lru < 0 || frame_no - V[i].last > frame_no - V[lru].last ||
+            (V[i].last == V[lru].last && !V[i].refs && V[lru].refs)) lru = i;
     }
     if (lru < 0) return 0;
     evict(lru);
@@ -282,7 +286,7 @@ void ge_gfx_draw_xf(ge_tex_t t, int sx, int sy, int w, int h, float ax, float ay
         if (px[1] > SW + 8) { cu1 = 1.0f - (px[1] - (SW + 8)) / sfx; px[1] = SW + 8; }
         if (py[1] > SH + 8) { cv1 = 1.0f - (py[1] - (SH + 8)) / sfy; py[1] = SH + 8; }
     } else {
-        float a = rot * 0.017453292519943295f, ca = cosf(a), sa = sinf(a);
+        float a = rot * 0.017453292519943295f, ca = ge_cached_trig(a, 1), sa = ge_cached_trig(a, 0);
         static const int cu[4] = {0, 1, 0, 1}, cv[4] = {0, 0, 1, 1};
         float minx = 1e9f, maxx = -1e9f, miny = 1e9f, maxy = -1e9f;
         for (int i = 0; i < 4; i++) {

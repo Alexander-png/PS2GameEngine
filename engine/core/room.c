@@ -18,10 +18,28 @@ typedef struct { char magic[4]; uint32_t ver, n, index_off, index_len, na, ainde
 typedef struct { char name[32]; uint32_t off, len, w, h; } pent_t;
 
 typedef struct { ge_pack_t *p; uint32_t id; } ldr_t;
-struct ge_pack { ge_file_t *f; phdr_t h; pent_t *e; ass_t *a; uint8_t *stage; ldr_t *ld;
+/* The pack is immutable. Keep palette and pixels together across GS evictions. */
+#define CACHE_ENTRIES 160
+#define CACHE_MAX_ASSET (64u * 1024)
+typedef struct { uint32_t id, start, end; } cache_entry_t;
+typedef struct {
+    uint8_t *data;
+    uint32_t size, cursor, next, hits;
+    cache_entry_t entries[CACHE_ENTRIES];
+} asset_cache_t;
+/* Large frames referenced by the room have a separate, optional budget.
+ * A slot is populated on first use and never moves during the room. */
+typedef struct { uint32_t id, offset; int ready; } room_slot_t;
+typedef struct {
+    ge_pack_t *pack;
+    uint8_t *data;
+    unsigned count, size;
+    room_slot_t slots[80];
+} room_cache_t;
+struct ge_pack { asset_cache_t cache; room_cache_t *large; unsigned room_limit; ge_file_t *f; phdr_t h; pent_t *e; ass_t *a; uint8_t *stage; ldr_t *ld;
                  ge_sprite_t *spr; ge_frame_t *frm; ge_bg_t *bg; ge_font_t *font; ge_glyph_t *glyph;
                  int *tcache; int *tused; int ntused; };
-struct ge_room { uint8_t *file; const hdr_t *h; const item_t *items; ge_tex_t *tex; const uint32_t *ids;
+struct ge_room { room_cache_t *large; uint8_t *file; const hdr_t *h; const item_t *items; ge_tex_t *tex; const uint32_t *ids;
                  const spr_t *spr; const frm_t *frm; ge_inst_t *inst; int *key, *inst_item; uint32_t *order; int dirty; };
 
 ge_pack_t *ge_pack_open(const char *name)
@@ -88,13 +106,111 @@ const ge_glyph_t *ge_pack_glyph(const ge_pack_t *p, const ge_font_t *f, unsigned
     return NULL;
 }
 
-/* streaming loader called by the platform gfx module whenever a texture must be uploaded */
+int ge_pack_enable_cache(ge_pack_t *p, unsigned bytes)
+{
+    asset_cache_t *c = &p->cache;
+    if (c->data || !bytes || bytes > 0x7fffffc0u) return -1;
+    c->data = ge_io_alloc(bytes);
+    if (!c->data) return -1;
+    c->size = bytes;
+    return 0;
+}
+
+unsigned ge_pack_cache_hits(const ge_pack_t *p) { return p->cache.hits; }
+
+void ge_pack_set_room_cache_limit(ge_pack_t *p, unsigned bytes)
+{
+    p->room_limit = bytes <= 0x7fffffc0u ? bytes : 0;
+}
+
+static room_cache_t *room_cache_create(ge_pack_t *p, const uint32_t *ids, unsigned n)
+{
+    if (!p->room_limit || p->large) return NULL;
+    room_cache_t *c = calloc(1, sizeof *c);
+    if (!c) return NULL;
+    unsigned size = 0;
+    for (unsigned i = 0; i < n; i++) {
+        const ass_t *a = &p->a[ids[i]];
+        unsigned len = ((a->clut_len + 15) & ~15u) + a->data_len;
+        if (len <= CACHE_MAX_ASSET) continue;
+        unsigned padded = (len + 63) & ~63u;
+        /* Avoid caching a prefix of a long streaming animation. */
+        if (padded > p->room_limit - size || c->count == sizeof c->slots / sizeof c->slots[0]) {
+            free(c);
+            return NULL;
+        }
+        c->slots[c->count++] = (room_slot_t){ids[i], size, 0};
+        size += padded;
+    }
+    if (!size || !(c->data = ge_io_alloc(size))) { free(c); return NULL; }
+    c->size = size;
+    c->pack = p;
+    p->large = c;
+    return c;
+}
+
+static void room_cache_free(room_cache_t *c)
+{
+    if (!c) return;
+    c->pack->large = NULL;
+    ge_io_free(c->data);
+    free(c);
+}
+
 static int asset_load(void *user, const void **clut, const void **pixels)
 {
-    ldr_t *l = user; ge_pack_t *p = l->p; const ass_t *a = &p->a[l->id];
+    ldr_t *l = user;
+    ge_pack_t *p = l->p;
+    const ass_t *a = &p->a[l->id];
+    asset_cache_t *c = &p->cache;
     uint32_t cl = (a->clut_len + 15) & ~15u;
-    if (ge_io_pread(p->f, a->off, p->stage, cl + a->data_len) < 0) return -1;
-    *clut = p->stage; *pixels = p->stage + cl;
+    uint32_t len = cl + a->data_len;
+    uint8_t *dst = p->stage;
+    cache_entry_t *slot = NULL;
+    room_slot_t *large = NULL;
+    if (len > CACHE_MAX_ASSET && p->large) {
+        for (unsigned i = 0; i < p->large->count; i++) {
+            room_slot_t *entry = &p->large->slots[i];
+            if (entry->id != l->id) continue;
+            dst = p->large->data + entry->offset;
+            if (entry->ready) {
+                c->hits++;
+                *clut = dst;
+                *pixels = dst + cl;
+                return 0;
+            }
+            large = entry;
+            break;
+        }
+    }
+    if (len && len <= CACHE_MAX_ASSET && len <= c->size) {
+        for (int i = 0; i < CACHE_ENTRIES; i++) {
+            const cache_entry_t *e = &c->entries[i];
+            if (e->end && e->id == l->id) {
+                c->hits++;
+                *clut = c->data + e->start;
+                *pixels = c->data + e->start + cl;
+                return 0;
+            }
+        }
+        if (c->cursor + len > c->size) c->cursor = 0;
+        dst = c->data + c->cursor;
+        /* Invalidate before I/O, even a failed read can overwrite part of a range. */
+        for (int i = 0; i < CACHE_ENTRIES; i++) {
+            cache_entry_t *e = &c->entries[i];
+            if (e->start < c->cursor + len && e->end > c->cursor) e->end = 0;
+        }
+        slot = &c->entries[c->next];
+    }
+    if (ge_io_pread(p->f, a->off, dst, len) != (int)len) return -1;
+    if (large) large->ready = 1;
+    if (slot) {
+        *slot = (cache_entry_t){l->id, c->cursor, c->cursor + len};
+        c->cursor = (slot->end + 63) & ~63u;
+        c->next = (c->next + 1) % CACHE_ENTRIES;
+    }
+    *clut = dst;
+    *pixels = dst + cl;
     return 0;
 }
 
@@ -124,6 +240,8 @@ static ge_room_t *room_from_blob(ge_pack_t *p, uint8_t *f, int sz)
         r->key[i] = r->items[i].key; r->order[i] = i;
         if (r->items[i].flags & F_INST) r->inst_item[r->items[i].aux] = i;
     }
+    r->large = room_cache_create(p, r->ids, na);
+    if (r->large) ge_log("room texture cache: %u large frames, %u bytes", r->large->count, r->large->size);
     return r;
 }
 
@@ -139,6 +257,7 @@ void ge_room_free(ge_room_t *r)
 {
     if (!r) return;
     for (uint32_t i = 0; i < r->h->na; i++) ge_gfx_tex_release(r->tex[i]);
+    room_cache_free(r->large);
     ge_io_free(r->file); free(r->tex); free(r->inst); free(r->key); free(r->order); free(r->inst_item); free(r);
 }
 

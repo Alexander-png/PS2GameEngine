@@ -35,6 +35,7 @@ gm_code_%.o: $(GEN)/gm_code_%.c
 %.o: $(GEN)/%.c
 	$(EE_CC) $(EE_CFLAGS) $(EE_INCS) -c $< -o $@
 main.o englog.o: englog.h
+gml_lib.o gml_coll.o gfx.o dev-gfx.o: $(ENG)/include/ge/trig.h
 iop/englog.irx: iop/englog.c iop/irx_imports.h iop/imports.lst iop/Makefile englog.h
 	$(MAKE) -C iop all
 englog_irx.c: iop/englog.irx

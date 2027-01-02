@@ -41,6 +41,11 @@ const ge_bg_t     *ge_pack_bg(const ge_pack_t *p, int i);
 int  ge_pack_font_count(const ge_pack_t *p);
 const ge_font_t   *ge_pack_font(const ge_pack_t *p, int i);
 const ge_glyph_t  *ge_pack_glyph(const ge_pack_t *p, const ge_font_t *f, unsigned ch);   /* NULL if the font has no such char */
+/* Optional fixed-size stream cache for the lifetime of the pack. Failure leaves streaming enabled. */
+int      ge_pack_enable_cache(ge_pack_t *p, unsigned bytes);
+/* Optional large-frame budget, released when the owning room is freed. */
+void     ge_pack_set_room_cache_limit(ge_pack_t *p, unsigned bytes);
+unsigned ge_pack_cache_hits(const ge_pack_t *p);
 ge_tex_t ge_pack_tex(ge_pack_t *p, uint32_t asset);       /* texture handle for a global asset; valid until ge_pack_frame_end */
 void     ge_pack_frame_end(ge_pack_t *p);                 /* call after ge_gfx_frame_end: drops the references taken by ge_pack_tex */
 /* room layers (tiles, backgrounds) in draw order; sprite instances of the blob are ignored (the GML runtime owns instances) */
